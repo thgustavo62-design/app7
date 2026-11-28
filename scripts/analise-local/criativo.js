@@ -159,8 +159,41 @@ Se reprovar, liste cada erro grave, curto e específico (ex.: 'a palavra "propag
   return { texto, corrigir, ignorar, max: 1 };                                                      /* no máximo UMA correção: mais que isso gasta imagem e costuma piorar */
 }
 
+/* 2026-11-28: a capa não pode parecer com as outras capas da marca (é a que mais chama atenção) e os slides são mais LIMPOS, mas cada um diferente (outro tipo de letra, outra imagem).
+   A capa sorteia (por código da pauta) um CONCEITO que não foi usado nas últimas capas da marca; cada slide sorteia um ESTILO diferente do slide anterior. Sempre dentro da paleta e do logotipo da marca. */
+const CAPA_CONCEITOS = [
+  { id: 'tipografica', texto: 'capa TIPOGRÁFICA: o título gigante em várias linhas ocupa quase toda a arte, com UMA palavra em destaque (outra fonte, outra cor ou em moldura); poucos elementos, contraste altíssimo' },
+  { id: 'produto-heroi', texto: 'capa com o PRODUTO/OBJETO-HERÓI enorme no centro, quase saindo da arte, com sombra e luz dramáticas; título curto cruzando por trás ou por cima dele' },
+  { id: 'numero-gigante', texto: 'capa com um NÚMERO ou símbolo GIGANTE (3D) como elemento principal e o título menor ao redor; ritmo de cartaz' },
+  { id: 'dividida', texto: 'capa DIVIDIDA em duas metades de cores/ideias opostas (antes e depois, mito e verdade, certo e errado), com o título cruzando a divisão' },
+  { id: 'cena-realista', texto: 'capa com CENA REALISTA em foto de estúdio (pessoa, mãos ou objeto do cotidiano) e o título em letras grandes sobre a imagem, com faixa de cor da marca' },
+  { id: 'ilustracao', texto: 'capa ILUSTRADA: ilustração vetorial/3D lúdica e original ocupando a arte, com o título em letras arredondadas e divertidas' },
+  { id: 'editorial', texto: 'capa EDITORIAL de revista: foto ou objeto recortado sobreposto a formas geométricas, título em fonte serifada elegante com subtítulo pequeno, grade assimétrica' },
+  { id: 'pergunta', texto: 'capa em forma de PERGUNTA/PROVOCAÇÃO: balão ou etiqueta grande com a pergunta, elementos 3D flutuando ao redor e uma seta ou detalhe que convida a deslizar' },
+  { id: 'cartaz', texto: 'capa em estilo CARTAZ ousado: tipografia condensada em caixa alta, faixas diagonais, formas fortes e um único elemento visual de impacto' },
+  { id: 'close', texto: 'capa em CLOSE: um detalhe do produto ou do tema muito ampliado (textura, gota, embalagem em macro) como fundo, com o título limpo e grande por cima' },
+];
+const SLIDE_ESTILOS = [
+  'texto grande centralizado em fonte SERIFADA elegante, fundo liso e calmo, com um único ícone pequeno',
+  'título em letras CONDENSADAS em caixa alta alinhado à esquerda, com um número ou marcador grande ao lado e muito espaço em branco',
+  'frase em letra MANUSCRITA (script) sobre fundo suave, com uma ilustração simples de apoio',
+  'texto dentro de um CARTÃO arredondado, com o produto ou objeto recortado ao lado, fundo limpo',
+  'um dado ou número em DESTAQUE gigante e a explicação em letra pequena e fina embaixo',
+  'PERGUNTA em fonte fina e RESPOSTA em negrito de outra cor, em duas camadas bem separadas',
+  'imagem grande (foto realista ou objeto) de um lado e o texto em coluna estreita do outro, grade assimétrica',
+  'lista curta com 3 ÍCONES simples alinhados, cada um com uma linha de texto, fundo minimalista',
+];
+const hashDe = t => [...String(t || '')].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+function escolherVariacao(item, n, recentes = []) {
+  const h = hashDe(item.codigo || item.titulo), livres = CAPA_CONCEITOS.filter(c => !recentes.includes(c.id)), pool = livres.length ? livres : CAPA_CONCEITOS;
+  const slides = []; let ant = -1;
+  for (let k = 1; k < n; k++) { let idx = (h + k * 3) % SLIDE_ESTILOS.length; if (idx === ant) idx = (idx + 1) % SLIDE_ESTILOS.length; slides.push(SLIDE_ESTILOS[idx]); ant = idx; }
+  return { capa: pool[h % pool.length], slides };
+}
+
 /* uma mensagem por imagem, todas na mesma conversa para manter o estilo. Só a primeira leva os anexos */
-function mensagensDeArte(item, r, kit, plano, vertical, anexos, nomesAnexos, produtos, handle, linha = 'geral') {
+function mensagensDeArte(item, r, kit, plano, vertical, anexos, nomesAnexos, produtos, handle, linha = 'geral', variacao = null) {
+  variacao = variacao || escolherVariacao(item, plano.length);
   const estiloLinha = linha === 'club' ? (kit.estiloArteClub || kit.estiloArte) : kit.estiloArte, receitaLinha = PADRAO.receitaDe(linha === 'club' ? kit.padraoClub : kit.padrao, r.tipoPeca);
   const regrasTxt = kit.dir ? BASE.blocoDeRegras(kit.dir, linha) : '';
   const regraLinha = linha === 'club' ? `LINHA: CLUBE DE BENEFÍCIOS (${kit.clube}). Esta peça é SÓ sobre o ${kit.clube}: use o logotipo e a identidade do ${kit.clube} (anexos) e o padrão visual do clube. NÃO misture com promoções, ofertas ou artes normais da farmácia.` : linha === 'farmacia' ? `LINHA: ARTE NORMAL DA FARMÁCIA. Use o logotipo da ${kit.nome} (primeiro anexo) e o padrão visual da farmácia. NÃO use logotipo, emblema, coroa, cores nem elementos do ${kit.clube || 'clube de benefícios'} nesta peça e não cite o clube.` : '';
@@ -186,7 +219,8 @@ ${regraLinha ? regraLinha + '\n' : ''}${regrasTxt}${roteiroBloco}${cenasVideo}${
 - Escala tipográfica consistente (título muito maior que o apoio), alinhamento a uma grade única, margens e respiros iguais, espaçamento entre linhas apertado nos títulos e confortável no apoio; contraste de texto forte (legível no celular).
 - Profundidade em camadas (fundo, meio, frente), luz principal vinda de um lado com luz de contorno, sombras suaves de contato, elementos flutuantes só para guiar o olhar; produto ou objeto-herói grande, nítido e bem recortado.
 - Paleta limitada à da marca (até 4 cores + neutros), acabamento polido e consistente em todas as imagens; nada de excesso: se um elemento não ajuda a mensagem, tire.
-- Em carrossel: o mesmo sistema visual em todas as imagens (fundo, tipografia, grade, elementos recorrentes), com a capa mais forte e o fechamento com a chamada em destaque; numeração discreta só se as referências usarem.
+- Em carrossel: mesma FAMÍLIA visual (paleta, logotipo e acabamento da marca), mas CADA imagem é diferente da outra. A CAPA é a que mais chama atenção (impactante, ousada, a mais forte de todas); os slides seguintes são mais LIMPOS e leves (poucos elementos, muito respiro, uma ideia por slide) e variam o tipo de letra e a imagem; o fechamento tem a chamada em destaque.
+CONCEITO DESTA CAPA (ela precisa ser DIFERENTE de todas as outras capas da marca e ser a que mais chama atenção; mude a composição, o enquadramento e o tipo de letra, mantendo a paleta e o logotipo): ${variacao.capa.texto}.
 ESTILO: arte publicitária 3D premium, rica e profissional, no mesmo nível das artes de referência anexadas, SEGUINDO O PADRÃO VISUAL DELAS (paleta, tipo de letra 3D, ícones, fundo, acabamento): título em letras 3D grossas com contorno e brilho, ícones 3D brilhantes, iluminação de estúdio, profundidade, elementos flutuantes, composição limpa e hierarquia clara. Use a linguagem visual das referências, mas NÃO copie o conteúdo, os textos nem os produtos delas.
 ${estiloLinha ? 'PADRÃO DA MARCA' + (linha === 'club' ? ' (CLUBE)' : '') + ': ' + estiloLinha + '\n' : ''}${receitaLinha ? 'RECEITA PARA PEÇA ' + String(r.tipoPeca || '').toUpperCase() + ' DESTA LINHA: ' + receitaLinha + '\n' : ''}IDENTIDADE: cores ${cores}. Use EXATAMENTE o logotipo anexado (não redesenhe, não altere letras nem cores), em tamanho discreto e legível.
 FORMATO: ${formato}. Margem de segurança de 6% nas bordas (nada importante colado na borda).
@@ -197,7 +231,7 @@ CENA: ${cena}
 ANEXOS NESTA MENSAGEM: ${nomesAnexos}.
 NÃO FAÇA: promessa de cura ou de resultado, medicamento de tarja, pessoa famosa, logotipo de terceiros que não faça parte da embalagem dos produtos, texto extra, aparência de colagem barata. A marca que já está na embalagem de um produto real é permitida.${kit.evitar ? ' Evite também: ' + kit.evitar + '.' : ''}` };
     const anterior = plano[i - 1], proximo = plano[i + 1], elo = `Esta imagem vem depois de "${anterior.titulo || ''}"${proximo ? ` e antes de "${proximo.titulo || ''}"` : ' e encerra o carrossel'}. `;
-    return { imagem: true, texto: `${n > 1 ? roteiroRestante(i) : ''}Agora gere a imagem ${i + 1} de ${n} do MESMO ${nome}. ${elo} Mantenha exatamente o mesmo estilo, paleta, tipografia 3D, iluminação e o mesmo logotipo da imagem anterior (continuidade visual total). Formato ${formato}, margem de segurança de 6%. Não faça perguntas: gere a imagem.
+    return { imagem: true, texto: `${n > 1 ? roteiroRestante(i) : ''}Agora gere a imagem ${i + 1} de ${n} do MESMO ${nome}. ${elo} Mantenha a mesma família visual (paleta, logotipo e acabamento da marca), mas esta imagem é mais LIMPA e LEVE que a capa e DIFERENTE da anterior: ${variacao.slides[i - 1]}. Não repita o layout, o tipo de letra nem a imagem do slide anterior. Formato ${formato}, margem de segurança de 6%. Não faça perguntas: gere a imagem.
 TEXTOS (EXATAMENTE assim, sem erro de ortografia e sem nenhum outro texto):
 ${textos}
 CENA: ${cena}` };
@@ -206,7 +240,7 @@ CENA: ${cena}` };
 
 const CONFERIR_SO_CAPA = true;
 /* gera as artes no ChatGPT (pela extensão), enquadra no tamanho do post e devolve no mesmo formato do compositor de modelos */
-async function gerarArtesChatGPT(item, r, kit, pasta, c, { log = () => {}, edge } = {}) {
+async function gerarArtesChatGPT(item, r, kit, pasta, c, { log = () => {}, edge, estado } = {}) {
   const plano = ARTE.planoDeSlides(r, item).slice(0, 8), vertical = /reels|story|stories/i.test(item.formato || ''), W = 1080, H = vertical ? 1920 : 1350;
   const hash = [...item.codigo].reduce((a, ch) => a + ch.charCodeAt(0), 0), handle = (item.perfil && item.perfil.handle) || '';
   const lib = BIB.carregar(), linha = decidirLinha(item, r, kit);
@@ -217,7 +251,11 @@ async function gerarArtesChatGPT(item, r, kit, pasta, c, { log = () => {}, edge 
   const daBiblioteca = BIB.escolherReferencias(lib, kit.key, { formato: item.formato, assunto, n: 2, hash, linha }).filter(f => fs.statSync(f).size <= TAM_MAX_ANEXO), identidade = BIB.folhaDeIdentidade(lib, kit.key, linha);
   const refs = (daBiblioteca.length ? daBiblioteca : referenciasParaArte(kit, hash).slice(0, 2)).concat((item.instagramDados ? IG.imagensDe(item.instagramDados.d, item.instagramDados.dir, 1, { linha }) : []).filter(f => fs.statSync(f).size <= TAM_MAX_ANEXO)), bancoProd = produtosDoBanco(kit, r, item), prods = produtosParaArte(kit, r, item).concat(bancoProd.map(b => b.arquivo)).slice(0, 3), arquivos = [logo, identidade && fs.statSync(identidade).size <= TAM_MAX_ANEXO ? identidade : '', ...refs, ...prods].filter(Boolean);
   const nomes = [logo && 'logotipo da empresa (primeiro anexo)', arquivos.includes(identidade) && 'um elemento da identidade visual da marca (mesmo acabamento 3D)', refs.length && `${refs.length} arte(s) de referência de ESTILO (peças já aprovadas e publicadas da empresa)${(item.instagramDados && IG.imagensDe(item.instagramDados.d, item.instagramDados.dir, 1, { linha }).length) ? ' (a última é um post recente do Instagram do cliente: mantenha coerência com o feed dele)' : ''}`, prods.length && `${prods.length} foto(s) de produto real`].filter(Boolean).join('; ') || 'nenhum';
-  const msgs = mensagensDeArte(item, r, kit, plano, vertical, arquivos.map(anexoDe), nomes, prods, handle, linha);
+  /* conceitos de capa usados nas últimas capas desta marca (o estado do agente guarda): a nova capa nunca repete as recentes */
+  const capasEstado = estado ? (estado.capas = estado.capas || {}) : {}, chaveCapas = kit.key + (linha === 'club' ? ':club' : ''), recentes = (capasEstado[chaveCapas] || []).slice(-5).map(x => x.id);
+  const variacao = escolherVariacao(item, plano.length, recentes);
+  if (estado) capasEstado[chaveCapas] = (capasEstado[chaveCapas] || []).filter(x => x.codigo !== item.codigo).concat({ codigo: item.codigo, id: variacao.capa.id }).slice(-12);
+  const msgs = mensagensDeArte(item, r, kit, plano, vertical, arquivos.map(anexoDe), nomes, prods, handle, linha, variacao);
   const formatoTxt = vertical ? '9:16' : '4:5'; /* 2026-11-28 (economizar tempo): a conferência custa 1 mensagem por imagem (~1/3 do tempo do carrossel). Só a CAPA é conferida (ela define o estilo de todas); os slides seguem em sequência e a equipe pede ajuste no site. Para conferir todos: CONFERIR_SO_CAPA = false */
   msgs.forEach((m, i) => { if (CONFERIR_SO_CAPA && i > 0) return; m.verificar = conferenciaDaImagem(item, r, kit, plano[i], i, plano.length, linha, formatoTxt); });
   const resp = await c.ponte.pedirConversa(msgs, { tempoMs: plano.length * 12 * 60e3 + 120e3, aguardarConexaoMs: 0, temporario: false });
@@ -261,7 +299,7 @@ async function rascunhoDe(item, c, { pastaBase, estado, log = () => {}, edge } =
   if (!kit.existe) r.alertas.push(...kit.avisos); else {
     let artesIA = null;
     if (c.modo === 'extensao' && c.artes !== 'modelo' && c.ponte && cota.imagens < c.artesPorDia) {
-      try { const g = await gerarArtesChatGPT(item, r, kit, pasta, c, { log, edge }); artesIA = g.artes; r.qualidade = g.qualidade; cota.imagens += g.n; r.alertas.push(...g.alertas); log(`Arte: ${g.n} imagem(ns) geradas pelo ChatGPT para ${item.codigo}.`); }
+      try { const g = await gerarArtesChatGPT(item, r, kit, pasta, c, { log, edge, estado }); artesIA = g.artes; r.qualidade = g.qualidade; cota.imagens += g.n; r.alertas.push(...g.alertas); log(`Arte: ${g.n} imagem(ns) geradas pelo ChatGPT para ${item.codigo}.`); }
       catch (e) { r.alertas.push('A arte pelo ChatGPT não saiu (' + e.message + '): usei o modelo da marca.'); log('Arte ChatGPT, ' + item.codigo + ': ' + e.message); }
     }
     if (artesIA) { r.artes = artesIA; r.imagens = artesIA.map(a => a.nome); } else {
@@ -307,4 +345,4 @@ function guardarVersoesAnteriores(destino, imagens) {
   for (const x of velhas) fs.renameSync(path.join(destino, x), path.join(guarda, x)); return velhas.length;
 }
 
-module.exports = { guardarVersoesAnteriores, decidirLinha, produtosDoBanco, garantirPadroes, slug, config, rascunhoDe, gerarArtesChatGPT, mensagensDeArte, produtosParaArte, conformidade, gerarTexto, normalizar, extrairJson, promptWeb, prompt, PROIBIDO };
+module.exports = { escolherVariacao, CAPA_CONCEITOS, SLIDE_ESTILOS, guardarVersoesAnteriores, decidirLinha, produtosDoBanco, garantirPadroes, slug, config, rascunhoDe, gerarArtesChatGPT, mensagensDeArte, produtosParaArte, conformidade, gerarTexto, normalizar, extrairJson, promptWeb, prompt, PROIBIDO };

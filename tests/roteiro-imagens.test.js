@@ -60,3 +60,21 @@ test('padrão de criação v2: escala, grade, layouts, carrossel, stories e assi
     await C.garantirPadroes(c, { max: 6 }); assert.ok(extraiu >= 1, 'refez o padrão antigo'); assert.ok(fs.existsSync(path.join(kit.dir, 'padrao.v1.json')), 'o antigo ficou guardado'); assert.equal(JSON.parse(fs.readFileSync(path.join(kit.dir, 'padrao.json'), 'utf8')).versao, 2);
   } finally { for (const k of ['N7_MARCAS', 'N7_MKT_RAIZ', 'N7_DRIVE_RAIZ', 'N7_DOWNLOADS']) delete process.env[k]; fs.rmSync(marcas, { recursive: true, force: true }); }
 });
+
+/* 2026-11-28: a capa não pode parecer com as outras capas da marca (é a que mais chama atenção); os slides são mais limpos, mas cada um diferente (outro tipo de letra, outra imagem) */
+test('variedade: capa com conceito próprio que não repete as recentes da marca; slides limpos e diferentes entre si', () => {
+  /* seis pautas seguidas: nenhuma capa repete o conceito das cinco anteriores */
+  let recentes = []; const usados = [];
+  for (const codigo of ['C-F09', 'C-M09', 'C-F10', 'R-M10', 'C-M11', 'C-F12', 'C-F13', 'C-M14']) { const v = C.escolherVariacao({ codigo }, 8, recentes); usados.push(v.capa.id); recentes = recentes.concat(v.capa.id).slice(-5); }
+  usados.forEach((id, i) => assert.ok(!usados.slice(Math.max(0, i - 5), i).includes(id), 'a capa ' + (i + 1) + ' repete um conceito recente: ' + id));
+  const v = C.escolherVariacao({ codigo: 'C-F09' }, 8, []); assert.equal(v.slides.length, 7); v.slides.forEach((x, i) => { if (i) assert.notEqual(x, v.slides[i - 1], 'slide ' + (i + 2) + ' repete o estilo do anterior'); });
+  /* o pedido leva o conceito da capa (e o pedido dos slides leva o estilo próprio de cada um) */
+  const marcas = fs.mkdtempSync(path.join(os.tmpdir(), 'n7-mar-')); try {
+    const kit = M.kit('minas-farma', { marcas }), r = { arte: { tag: 'Pós-Black', titulo: 'Comprou na Black?', cta: 'Fale com o farmacêutico', slides: [] }, slides: SLIDES, roteiro: [], tipoPeca: 'educativo', produtos: [] }, item = { codigo: 'C-M09', titulo: 'Pós-Black', formato: 'Carrossel', perfil: {} };
+    const plano = A.planoDeSlides(r, item), variacao = C.escolherVariacao(item, plano.length, []), msgs = C.mensagensDeArte(item, r, kit, plano, false, [], 'nenhum', [], '', 'farmacia', variacao);
+    assert.match(msgs[0].texto, /CONCEITO DESTA CAPA/); assert.ok(msgs[0].texto.includes(variacao.capa.texto), 'a capa leva o conceito sorteado'); assert.match(msgs[0].texto, /a que mais chama atenção/);
+    msgs.slice(1).forEach((m, k) => { assert.ok(m.texto.includes(variacao.slides[k]), 'o slide ' + (k + 2) + ' leva o próprio estilo'); assert.match(m.texto, /mais LIMPA e LEVE que a capa e DIFERENTE da anterior/); assert.match(m.texto, /Não repita o layout, o tipo de letra nem a imagem do slide anterior/); assert.doesNotMatch(m.texto, /continuidade visual total/); });
+    /* sem variação passada, sorteia sozinho pelo código da pauta (estável) */
+    const a = C.mensagensDeArte(item, r, kit, plano, false, [], 'nenhum', [], '', 'farmacia')[0].texto, b = C.mensagensDeArte(item, r, kit, plano, false, [], 'nenhum', [], '', 'farmacia')[0].texto; assert.equal(a, b);
+  } finally { fs.rmSync(marcas, { recursive: true, force: true }); }
+});
