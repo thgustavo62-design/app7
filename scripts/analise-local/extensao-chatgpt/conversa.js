@@ -92,7 +92,7 @@
       throw new Error('Não achei o campo de mensagem do ChatGPT (o visual mudou?). Ajuste "compositor" em conversa.js.');
     }
     await aguardarOciosa(pulso);
-    const respostasAntes = ACHA.respostas(), antes = respostasAntes.length, elementosAntes = new Set(respostasAntes), textoAntes = respostasAntes.length ? respostasAntes[respostasAntes.length - 1].innerText : '', suasAntes = ACHA.suas();
+    const respostasAntes = ACHA.respostas(), antes = respostasAntes.length, elementosAntes = new Set(respostasAntes), textosAntes = new Set(respostasAntes.map(e => e.innerText)), textoAntes = respostasAntes.length ? respostasAntes[respostasAntes.length - 1].innerText : '', suasAntes = ACHA.suas();
     const imagensAntes = new Set(geradasNaPagina().map(i => i.src)), novasImagens = () => geradasNaPagina().filter(i => !imagensAntes.has(i.src));
     if (anexos.length) await anexar(campo, anexos, pulso);
     /* 2026-11-28 (C-F09, mensagem 1): depois de anexar as imagens o campo foi trocado/perdeu o foco e o texto NÃO entrou (campo 0 car., 5 anexos): a mensagem nunca saiu.
@@ -110,10 +110,13 @@
        só desiste cedo quando a mensagem NÃO saiu (texto ainda no campo). */
     const t0 = Date.now(); let ultimo = null, reenviou = false;
     /* enviada = apareceu mensagem sua nova, ou o texto que estava no campo sumiu junto com os anexos (o ChatGPT limpa o campo ao enviar) */
+    const novoBloco = el => !!el && (esperaImagem ? !textosAntes.has(el.innerText) : (!elementosAntes.has(el) && el.innerText !== textoAntes));
     const enviada = () => { if (ACHA.suas() > suasAntes) return true; const c = ACHA.compositor(); return escreveu && (!c || !textoDoCampo(c)) && ACHA.anexos() === 0; };
     for (;;) {
-      pulso(); const rs = ACHA.respostas(), fim = rs[rs.length - 1], foi = enviada(), mudou = foi && !!fim && !elementosAntes.has(fim) && fim.innerText !== textoAntes;
-      if (rs.length > antes || mudou || (esperaImagem && novasImagens().length)) { ultimo = fim || document.body; break; }
+      pulso(); const rs = ACHA.respostas(), fim = rs[rs.length - 1], foi = enviada();
+      /* 2026-11-28 (C-F09, mensagem 6): ao descarregar/recarregar turnos antigos a CONTAGEM de blocos subia sem haver resposta nova e a extensão leu a conferência anterior como se fosse a resposta ("respondeu sem gerar a imagem: {aprovada...}").
+         Para imagem, só vale como início: imagem nova, ou bloco cujo texto nunca apareceu antes nesta conversa. Para texto: bloco a mais, ou bloco novo de texto diferente. */
+      if (esperaImagem ? ((foi && novoBloco(fim)) || novasImagens().length) : (rs.length > antes || (foi && novoBloco(fim)))) { ultimo = fim || document.body; break; }
       if (ACHA.limite()) throw new Error('O ChatGPT está com limite de uso no momento: tente de novo mais tarde.');
       if (!foi && !reenviou && Date.now() - t0 > tempoEnvioMs) { reenviou = true; const b = ACHA.enviar(); if (b) b.click(); else campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })); }
       if (!foi && Date.now() - t0 > tempoEnvioMs + folgaEnvioMs) throw new Error('A mensagem não foi enviada ao ChatGPT.' + retratoDaPagina());
@@ -129,7 +132,7 @@
       const agora = !!(ACHA.parar() || ACHA.escrevendo()); if (agora) { viuEscrever = true; desde = Date.now(); }
       const temConteudo = esperaImagem ? novasImagens().length > 0 : !!limpo(ultimo.innerText);
       if (!agora && temConteudo && (viuEscrever || Date.now() - inicio > 25000) && Date.now() - desde >= estavelMs) break;
-      if (!agora && esperaImagem && !temConteudo && limpo(ultimo.innerText) && (viuEscrever || Date.now() - inicio > 25000) && Date.now() - desde >= 8000) throw new Error('O ChatGPT respondeu sem gerar a imagem: ' + limpo(ultimo.innerText).slice(0, 200));
+      if (!agora && esperaImagem && !temConteudo && novoBloco(ultimo) && limpo(ultimo.innerText) && (viuEscrever || Date.now() - inicio > 25000) && Date.now() - desde >= 8000) throw new Error('O ChatGPT respondeu sem gerar a imagem: ' + limpo(ultimo.innerText).slice(0, 200));
       if (ACHA.limite()) throw new Error('O ChatGPT está com limite de uso no momento: tente de novo mais tarde.');
       if (Date.now() - inicio > tempoRespostaMs) throw new Error('O ChatGPT demorou demais para terminar a resposta.');
       await dormir(500);

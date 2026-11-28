@@ -169,6 +169,8 @@ function mensagensDeArte(item, r, kit, plano, vertical, anexos, nomesAnexos, pro
   const nome = n > 1 ? (/stor(y|ies)/i.test(item.formato || '') && !/reels/i.test(item.formato || '') ? 'sequência de stories' : 'carrossel') : (vertical ? 'capa de Reels' : 'post');
   const papel = t => t === 'capa' ? 'CAPA (gancho)' : t === 'fechamento' ? 'FECHAMENTO (chamada para ação)' : 'SLIDE';
   const roteiroTxt = plano.map((x, k) => `${k + 1}) ${papel(x.tipo)}: ${[x.titulo, x.texto || x.subtitulo].filter(Boolean).join(' — ')}`).join('\n');
+  /* 2026-11-28: depois da capa, cada mensagem leva só o que FALTA fazer (o que já foi feito sai da lista), como a equipe faz à mão: prompt mais curto, ChatGPT mais rápido e sem repetir o que já está pronto */
+  const roteiroRestante = i => `O QUE FALTA FAZER DO ${nome.toUpperCase()} (o que já está pronto saiu da lista; a imagem de agora é o primeiro item, e a ordem e a narrativa importam):\n${plano.slice(i).map((x, k) => `${i + k + 1}) ${papel(x.tipo)}: ${[x.titulo, x.texto || x.subtitulo].filter(Boolean).join(' — ')}`).join('\n')}\n`;
   const roteiroBloco = n > 1 ? `ROTEIRO COMPLETO DO ${nome.toUpperCase()} (a ordem e a narrativa importam; cada imagem é um passo e leva só o texto do seu passo):\n${roteiroTxt}\n` : '';
   const cenasVideo = (r.roteiro || []).length && /reels/i.test(item.formato || '') ? `ROTEIRO DO VÍDEO (a capa antecipa a primeira cena):\n${r.roteiro.slice(0, 6).map((x, k) => (k + 1) + ') ' + x).join('\n')}\n` : '';
   const sequenciaBloco = (item.sequencia || []).length ? `SEQUÊNCIA DA SEMANA (mantenha continuidade visual e narrativa com estas pautas, sem repetir o assunto nem a mesma cena):\n${item.sequencia.slice(0, 8).map(p => `- ${p.data.slice(5).split('-').reverse().join('/')} ${p.formato}: ${p.titulo}${p.antes ? ' (já foi)' : ''}`).join('\n')}\n` : '';
@@ -195,13 +197,14 @@ CENA: ${cena}
 ANEXOS NESTA MENSAGEM: ${nomesAnexos}.
 NÃO FAÇA: promessa de cura ou de resultado, medicamento de tarja, pessoa famosa, logotipo de terceiros que não faça parte da embalagem dos produtos, texto extra, aparência de colagem barata. A marca que já está na embalagem de um produto real é permitida.${kit.evitar ? ' Evite também: ' + kit.evitar + '.' : ''}` };
     const anterior = plano[i - 1], proximo = plano[i + 1], elo = `Esta imagem vem depois de "${anterior.titulo || ''}"${proximo ? ` e antes de "${proximo.titulo || ''}"` : ' e encerra o carrossel'}. `;
-    return { imagem: true, texto: `${roteiroBloco}Agora gere a imagem ${i + 1} de ${n} do MESMO ${nome}. ${elo} Mantenha exatamente o mesmo estilo, paleta, tipografia 3D, iluminação e o mesmo logotipo da imagem anterior (continuidade visual total). Formato ${formato}, margem de segurança de 6%. Não faça perguntas: gere a imagem.
+    return { imagem: true, texto: `${n > 1 ? roteiroRestante(i) : ''}Agora gere a imagem ${i + 1} de ${n} do MESMO ${nome}. ${elo} Mantenha exatamente o mesmo estilo, paleta, tipografia 3D, iluminação e o mesmo logotipo da imagem anterior (continuidade visual total). Formato ${formato}, margem de segurança de 6%. Não faça perguntas: gere a imagem.
 TEXTOS (EXATAMENTE assim, sem erro de ortografia e sem nenhum outro texto):
 ${textos}
 CENA: ${cena}` };
   });
 }
 
+const CONFERIR_SO_CAPA = true;
 /* gera as artes no ChatGPT (pela extensão), enquadra no tamanho do post e devolve no mesmo formato do compositor de modelos */
 async function gerarArtesChatGPT(item, r, kit, pasta, c, { log = () => {}, edge } = {}) {
   const plano = ARTE.planoDeSlides(r, item).slice(0, 8), vertical = /reels|story|stories/i.test(item.formato || ''), W = 1080, H = vertical ? 1920 : 1350;
@@ -215,7 +218,8 @@ async function gerarArtesChatGPT(item, r, kit, pasta, c, { log = () => {}, edge 
   const refs = (daBiblioteca.length ? daBiblioteca : referenciasParaArte(kit, hash).slice(0, 2)).concat((item.instagramDados ? IG.imagensDe(item.instagramDados.d, item.instagramDados.dir, 1, { linha }) : []).filter(f => fs.statSync(f).size <= TAM_MAX_ANEXO)), bancoProd = produtosDoBanco(kit, r, item), prods = produtosParaArte(kit, r, item).concat(bancoProd.map(b => b.arquivo)).slice(0, 3), arquivos = [logo, identidade && fs.statSync(identidade).size <= TAM_MAX_ANEXO ? identidade : '', ...refs, ...prods].filter(Boolean);
   const nomes = [logo && 'logotipo da empresa (primeiro anexo)', arquivos.includes(identidade) && 'um elemento da identidade visual da marca (mesmo acabamento 3D)', refs.length && `${refs.length} arte(s) de referência de ESTILO (peças já aprovadas e publicadas da empresa)${(item.instagramDados && IG.imagensDe(item.instagramDados.d, item.instagramDados.dir, 1, { linha }).length) ? ' (a última é um post recente do Instagram do cliente: mantenha coerência com o feed dele)' : ''}`, prods.length && `${prods.length} foto(s) de produto real`].filter(Boolean).join('; ') || 'nenhum';
   const msgs = mensagensDeArte(item, r, kit, plano, vertical, arquivos.map(anexoDe), nomes, prods, handle, linha);
-  const formatoTxt = vertical ? '9:16' : '4:5'; msgs.forEach((m, i) => { m.verificar = conferenciaDaImagem(item, r, kit, plano[i], i, plano.length, linha, formatoTxt); });
+  const formatoTxt = vertical ? '9:16' : '4:5'; /* 2026-11-28 (economizar tempo): a conferência custa 1 mensagem por imagem (~1/3 do tempo do carrossel). Só a CAPA é conferida (ela define o estilo de todas); os slides seguem em sequência e a equipe pede ajuste no site. Para conferir todos: CONFERIR_SO_CAPA = false */
+  msgs.forEach((m, i) => { if (CONFERIR_SO_CAPA && i > 0) return; m.verificar = conferenciaDaImagem(item, r, kit, plano[i], i, plano.length, linha, formatoTxt); });
   const resp = await c.ponte.pedirConversa(msgs, { tempoMs: plano.length * 12 * 60e3 + 120e3, aguardarConexaoMs: 0, temporario: false });
   fs.mkdirSync(path.join(pasta, 'originais'), { recursive: true });
   const artes = [], alertas = [];
