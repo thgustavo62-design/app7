@@ -193,3 +193,22 @@ test('ponte: extensão que volta a buscar pedido com um ainda em andamento (foi 
     await chamar(p, '/resultado', { method: 'POST', body: JSON.stringify({ id: j2.id, texto: 'ok', blocos: [] }) }); assert.equal((await outro).texto, 'ok');
   } finally { fim(); }
 });
+
+/* 2026-11-28: a conferência reprovava arte boa por detalhe que a própria lista manda ignorar (margem de 6%, rótulo da embalagem...). Se TODOS os problemas são desse tipo, a arte passa (vira observação). */
+test('portão de qualidade: só reclamação "ignorável" (margem, rótulo) → a arte passa sem gastar imagem; erro de verdade junto → continua corrigindo', { skip: ARTE.acharEdge() ? false : 'sem Edge/Chrome neste computador', timeout: 120000 }, async () => {
+  const { chromium } = require('playwright-core'); const b = await chromium.launch({ channel: 'msedge', headless: true });
+  const conversa = path.join(__dirname, '..', 'scripts', 'analise-local', 'extensao-chatgpt', 'conversa.js');
+  const ignorar = ['margem de seguran', 'r[óo]tulos?.*(diferen|tipogr|propor)', 'brilho|acabamento'];
+  try {
+    const rodar = async problemas => {
+      const pg = await b.newPage(); await pg.setContent(PAGINA_IMG.replace('window.__conferencias > 1 || window.__sempreAprova', 'window.__conferencias > 1').replace("['a palavra propaganda está escrita propagnda']", JSON.stringify(problemas))); await pg.addScriptTag({ path: conversa });
+      const r = await pg.evaluate(ign => window.N7Conversa.conversarVarias([{ texto: 'Gere a imagem 1', imagem: true, verificar: { texto: 'Confira esta arte', corrigir: 'Corrija: {{problemas}}', max: 1, ignorar: ign } }]), ignorar);
+      return { r, pedidos: await pg.evaluate(() => window.__pedidos) };
+    };
+    const a = await rodar(['O logotipo ultrapassa a margem de segurança superior de 6%.', 'Os rótulos apresentam pequenas diferenças tipográficas.']);
+    assert.equal(a.r.resultados[0].verificacao.aprovada, true); assert.equal(a.r.resultados[0].verificacao.tentativas, 0, 'não refez a imagem');
+    assert.equal(a.pedidos.length, 2, 'gerar e conferir, só'); assert.ok(a.r.resultados[0].verificacao.observacoes.some(o => /margem/.test(o)), 'o que o revisor notou vira observação');
+    const c = await rodar(['A palavra propaganda está escrita propagnda.', 'O brilho está excessivo.']);
+    assert.equal(c.r.resultados[0].verificacao.tentativas, 1, 'erro de verdade: corrige'); assert.match(c.pedidos[2], /propagnda/); assert.doesNotMatch(c.pedidos[2], /brilho/, 'a correção leva só o erro de verdade');
+  } finally { await b.close(); }
+});

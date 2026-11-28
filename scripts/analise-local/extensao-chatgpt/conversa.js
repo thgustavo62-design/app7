@@ -153,8 +153,13 @@
       const img = r.imagens && r.imagens[0]; if (!img) return { r, verificacao: { aprovada: false, problemas: ['Não há imagem para conferir.'], tentativas } };
       const resp = await conversar(v.texto, { pulso, anexos: [{ nome: 'arte-para-conferir.png', mime: img.mime, b64: img.b64 }], esperaImagem: false });
       const j = extrairObjeto(resp); ultima = j;
-      if (j && j.aprovada === true) return { r, verificacao: { aprovada: true, problemas: [], tentativas, textoLido: String(j.textoLido || '').slice(0, 300) } };
-      const problemas = (j && Array.isArray(j.problemas) && j.problemas.length ? j.problemas : ['A conferência não aprovou a arte.']).map(x => String(x).slice(0, 200)).slice(0, 6);
+      const obs = j && Array.isArray(j.observacoes) ? j.observacoes.map(x => String(x).slice(0, 200)).slice(0, 4) : [];
+      if (j && j.aprovada === true) return { r, verificacao: { aprovada: true, problemas: [], observacoes: obs, tentativas, textoLido: String(j.textoLido || '').slice(0, 300) } };
+      let problemas = (j && Array.isArray(j.problemas) && j.problemas.length ? j.problemas : ['A conferência não aprovou a arte.']).map(x => String(x).slice(0, 200)).slice(0, 6);
+      /* 2026-11-28: o ChatGPT reprovava arte boa por "problema" que a própria lista manda ignorar (margem de 6%, rótulo da embalagem, brilho...). O agente manda "ignorar" (expressões);
+         se TODOS os problemas apontados são desse tipo, a arte passa e eles viram observações (a equipe vê e pede ajuste no site). Não gasta imagem nem tempo. */
+      const ign = (v.ignorar || []).map(x => { try { return new RegExp(x, 'i'); } catch (e) { return null; } }).filter(Boolean);
+      if (j && ign.length) { const graves = problemas.filter(p => !ign.some(re => re.test(p))); if (!graves.length) return { r, verificacao: { aprovada: true, problemas: [], observacoes: obs.concat(problemas).slice(0, 6), tentativas, textoLido: String(j.textoLido || '').slice(0, 300) } }; problemas = graves; }
       if (tentativas >= max) return { r, verificacao: { aprovada: false, problemas, tentativas, textoLido: String(j && j.textoLido || '').slice(0, 300) } };
       tentativas++; await dormir(1200);
       r = await conversar(String(v.corrigir || '').replace('{{problemas}}', problemas.join('; ')), { pulso, anexos: [], esperaImagem: true });

@@ -151,10 +151,12 @@ REPROVE (aprovada=false) SOMENTE se houver um destes ERROS GRAVES:
 6. PRODUTO: embalagem muito deformada ou ilegível, ou medicamento de tarja/receita aparecendo.
 7. ARTE QUEBRADA: falhas visíveis de geração (rosto ou mão deformados, objetos fundidos, ilegível) ou aparência claramente amadora.
 NÃO REPROVE por: margem de segurança, marca ou nome que faz parte da embalagem de um produto, pequenas diferenças de rótulo ou tipografia da embalagem, brilho ou acabamento, tamanho do logotipo dentro do razoável, gosto de composição ou cor. Se notar algo assim, escreva em "observacoes" e mantenha aprovada=true.
-NA DÚVIDA, APROVE: uma pessoa da equipe ainda revisa e pede ajuste pelo site.
+NA DÚVIDA, APROVE: uma pessoa da equipe ainda revisa e pede ajuste pelo site. Perfeccionismo é o erro mais comum desta conferência: se a arte está boa para publicar, aprove, mesmo que você faria diferente.
 Se reprovar, liste cada erro grave, curto e específico (ex.: 'a palavra "propaganda" está escrita "propagnda"'). Em "textoLido" copie os textos que você leu na arte.`;
   const corrigir = `A imagem ${i + 1} de ${n} teve estes erros graves: {{problemas}}. Gere a imagem ${i + 1} DE NOVO corrigindo SOMENTE esses erros, sem mudar mais nada: mesmo estilo, mesma composição, mesma paleta, mesmo logotipo e formato ${formato}, com os textos EXATAMENTE assim: ${textos}. Não faça perguntas: gere a imagem.`;
-  return { texto, corrigir, max: 1 };                                                      /* no máximo UMA correção: mais que isso gasta imagem e costuma piorar */
+  /* rede de segurança no código: se TODOS os problemas que o ChatGPT apontar forem destes tipos (a própria lista manda ignorar), a arte passa e eles viram observação */
+  const ignorar = ['margem de seguran', 'r[óo]tulos?.*(diferen|tipogr|propor)', 'embalagens?.*(diferen|original)', 'diferen[çc]as?.*(tipogr|r[óo]tulo|propor|embalagem)', 'brilho|acabamento|volum[ée]tric', 'propor[çc][ãa]o.*(logo|arquivo|oficial)', 'marcas?.*(embalagem|terceiros|leg[íi]ve)', 'terceiros.*embalagem'];
+  return { texto, corrigir, ignorar, max: 1 };                                                      /* no máximo UMA correção: mais que isso gasta imagem e costuma piorar */
 }
 
 /* uma mensagem por imagem, todas na mesma conversa para manter o estilo. Só a primeira leva os anexos */
@@ -224,10 +226,11 @@ async function gerarArtesChatGPT(item, r, kit, pasta, c, { log = () => {}, edge 
     const arq = path.join(pasta, nome); await ARTE.enquadrar(bruto, arq, W, H, { edge }); artes.push({ nome, arquivo: arq, tipo, largura: W, altura: H });
   }
   if (!artes.length) throw new Error(resp.erro || 'o ChatGPT não devolveu nenhuma imagem');
-  const slidesQ = resp.resultados.map((x, i) => ({ n: i + 1, aprovada: !!(x.verificacao && x.verificacao.aprovada), tentativas: x.verificacao ? x.verificacao.tentativas : 0, problemas: x.verificacao && !x.verificacao.aprovada ? x.verificacao.problemas : [] }));
+  const slidesQ = resp.resultados.map((x, i) => ({ n: i + 1, aprovada: !!(x.verificacao && x.verificacao.aprovada), tentativas: x.verificacao ? x.verificacao.tentativas : 0, problemas: x.verificacao && !x.verificacao.aprovada ? x.verificacao.problemas : [], observacoes: (x.verificacao && x.verificacao.observacoes) || [] }));
   const completas = artes.length === plano.length, reprovadas = slidesQ.filter(x => !x.aprovada);
   const qualidade = { passou: completas && !reprovadas.length, linha, regras: kit.dir ? BASE.regrasAtivas(kit.dir, linha).length : 0, completas, slides: slidesQ, motivo: !completas ? `só ${artes.length} de ${plano.length} imagens` : reprovadas.length ? `${reprovadas.length} imagem(ns) não passaram na conferência` : '' };
   const corrigidas = slidesQ.filter(x => x.aprovada && x.tentativas > 0).length; if (corrigidas) alertas.push(`${corrigidas} imagem(ns) foram corrigidas automaticamente na conferência antes de chegar aqui.`);
+  const notas = slidesQ.filter(x => x.aprovada && x.observacoes.length).map(x => `imagem ${x.n}: ${x.observacoes.slice(0, 2).join('; ')}`); if (notas.length) alertas.push('A conferência aprovou, mas notou (olhe e peça ajuste se quiser): ' + notas.join(' | ').slice(0, 400));
   reprovadas.forEach(x => alertas.push(`Imagem ${x.n} não passou na conferência: ${x.problemas.slice(0, 2).join('; ')}`));
   if (linha !== 'geral') alertas.push(linha === 'club' ? `Linha CLUBE (${kit.clube}): arte só com logo e padrão do clube.` : `Linha FARMÁCIA: arte normal com o logo da farmácia (sem elementos do ${kit.clube}).`);
   alertas.push('Arte gerada pelo ChatGPT: confira a ortografia dos textos, o logotipo e os produtos antes de aprovar (a IA pode errar letras).');
