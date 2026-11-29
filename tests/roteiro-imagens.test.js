@@ -78,3 +78,24 @@ test('variedade: capa com conceito próprio que não repete as recentes da marca
     const a = C.mensagensDeArte(item, r, kit, plano, false, [], 'nenhum', [], '', 'farmacia')[0].texto, b = C.mensagensDeArte(item, r, kit, plano, false, [], 'nenhum', [], '', 'farmacia')[0].texto; assert.equal(a, b);
   } finally { fs.rmSync(marcas, { recursive: true, force: true }); }
 });
+
+/* v2 (2026-11-28): cada slide tem uma FICHA (layout, fundo, letra, imagem): o layout nunca repete no carrossel; fundo e imagem não repetem em seguida; a letra não repete nos 2 slides anteriores */
+test('variedade v2: fichas dos slides nunca repetem layout e alternam fundo, letra e imagem, para qualquer pauta', () => {
+  for (const codigo of ['C-F09', 'C-M09', 'C-F10', 'R-M10', 'C-M11', 'C-F12', 'C-F13', 'C-M14', 'N-01', 'X-99']) {
+    const v = C.escolherVariacao({ codigo }, 8, []), f = v.fichas; assert.equal(f.length, 7); assert.equal(v.slides.length, 7);
+    assert.equal(new Set(f.map(x => x.layout.id)).size, 7, codigo + ': layout repetido no carrossel');
+    f.forEach((x, i) => { if (i) { assert.notEqual(x.fundo.id, f[i - 1].fundo.id, codigo + ': fundo igual ao anterior'); assert.notEqual(x.imagem.id, f[i - 1].imagem.id, codigo + ': imagem igual à anterior'); assert.notEqual(x.letra.id, f[i - 1].letra.id, codigo + ': letra igual à anterior'); } if (i > 1) assert.notEqual(x.letra.id, f[i - 2].letra.id, codigo + ': letra igual à de dois slides atrás'); });
+  }
+});
+
+test('retomada: só as imagens que faltam; a primeira leva logotipo + capa + imagem anterior como referência de estilo', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'n7-ret-')); try {
+    const arq = n => { const f = path.join(dir, n); fs.writeFileSync(f, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')); return f; };
+    const msgs = [0, 1, 2, 3, 4].map(i => ({ imagem: true, texto: 'imagem ' + (i + 1), anexos: i ? undefined : [{ nome: 'logo.png', mime: 'image/png', b64: 'AA' }, { nome: 'identidade.png', mime: 'image/png', b64: 'BB' }, { nome: 'ref.png', mime: 'image/png', b64: 'CC' }] }));
+    const prontas = [{ arquivo: arq('01.png') }, { arquivo: arq('02.png') }, null, { arquivo: arq('04.png') }, null];
+    const job = C.mensagensDeContinuacao(msgs, [2, 4], prontas);
+    assert.equal(job.length, 2, 'só as 2 que faltam'); assert.match(job[0].texto, /CONTINUAÇÃO de um carrossel/); assert.match(job[0].texto, /imagem 3$/);
+    assert.deepEqual(job[0].anexos.map(a => a.nome).slice(0, 2), ['logo.png', 'identidade.png'], 'logotipo e identidade primeiro'); assert.equal(job[0].anexos.length, 4, 'logotipo, identidade, capa e a imagem anterior'); assert.ok(!job[1].anexos, 'a seguinte vai em sequência, sem anexos');
+    const capa = C.mensagensDeContinuacao(msgs, [0, 1], [null, null, null, null, null]); assert.equal(capa[0].anexos.length, 3, 'se a capa faltou, o pedido completo da capa (com todos os anexos)'); assert.equal(capa[0].texto, 'imagem 1');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

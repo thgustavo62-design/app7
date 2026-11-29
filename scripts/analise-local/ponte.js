@@ -30,6 +30,7 @@ function criar({ porta = PORTA_PADRAO, token, log = () => {}, pastaExtensao = PA
   const emAndamento = new Map();   // pedidos já entregues à extensão
   const historico = []; let vistoEm = 0, esperando = [], versaoExtensao = '', estado = { feitos: 0, falhas: 0, ultimoErro: '' };
   const conectada = () => Date.now() - vistoEm < vivaMs;
+  const densos = a => Array.from(a || [], x => x || null);   // lista com buracos → lista cheia (null onde ainda não saiu)
   const visto = req => { vistoEm = Date.now(); versaoExtensao = String(req.headers['x-n7-versao'] || versaoExtensao); if (!vista) { vista = true; if (persistir) marcarVista(); } };
 
   function acordar() { const e = esperando; esperando = []; e.forEach(f => f()); }
@@ -37,13 +38,13 @@ function criar({ porta = PORTA_PADRAO, token, log = () => {}, pastaExtensao = PA
 
   /* pede ao ChatGPT (pela extensão) e devolve { texto, blocos }. Rejeita com .codigo = 'SEM_EXTENSAO' | 'TEMPO' | 'CHATGPT' */
   /* enfileira um trabalho e devolve o corpo bruto que a extensão respondeu ({ resultados, erro } ou, no formato antigo, { texto, blocos, erro }) */
-  function enfileirar(carga, tempoMs, aguardarConexaoMs = 0) {
+  function enfileirar(carga, tempoMs, aguardarConexaoMs = 0, aoParcial = null) {
     return new Promise(async (resolve, reject) => {
       if (!conectada() && aguardarConexaoMs) await aguardarConexao(aguardarConexaoMs);
       if (!conectada()) return reject(Object.assign(new Error('A extensão do Chrome não está conectada (abra o Chrome com a extensão "Nova7 ↔ ChatGPT" ligada e o ChatGPT logado).'), { codigo: 'SEM_EXTENSAO' }));
       const tipo = carga.instagram ? 'instagram @' + carga.instagram.handle : carga.mensagens ? 'conversa de ' + carga.mensagens.length + ' mensagem(ns)' + (carga.mensagens.some(m => m.imagem) ? ' com imagem' : '') : 'texto';
-      const id = crypto.randomBytes(6).toString('hex'), p = { id, tipo, carga: Object.assign({}, carga, { limiteMs: tempoMs }), resolve, reject, criadoEm: Date.now() };
-      p.timer = setTimeout(() => { finalizar(id, () => { estado.falhas++; reject(Object.assign(new Error('O ChatGPT não respondeu a tempo.'), { codigo: 'TEMPO' })); }); }, tempoMs);
+      const id = crypto.randomBytes(6).toString('hex'), p = { id, tipo, carga: Object.assign({}, carga, { limiteMs: tempoMs }), resolve, reject, criadoEm: Date.now(), parciais: [], aoParcial };
+      p.timer = setTimeout(() => { finalizar(id, () => { estado.falhas++; reject(Object.assign(new Error('O ChatGPT não respondeu a tempo.'), { codigo: 'TEMPO', parciais: densos(p.parciais) })); }); }, tempoMs);
       fila.push(p); acordar();
     });
   }
@@ -68,9 +69,17 @@ function criar({ porta = PORTA_PADRAO, token, log = () => {}, pastaExtensao = PA
   }
   /* conversa com várias mensagens ([{ texto, anexos:[{nome,mime,b64}], imagem }]) na mesma conversa (normal, não temporária: só assim o ChatGPT gera imagem).
      Devolve { resultados:[{texto,blocos,imagens:[{mime,b64,w,h}]}], erro } — pode vir com parte pronta e um erro */
-  async function pedirConversa(mensagens, { tempoMs, aguardarConexaoMs = 0, temporario = false } = {}) {
-    exigirVersao(1, 2, 2);
-    const b = await enfileirar({ mensagens, temporario }, tempoMs || Math.max(1, mensagens.length) * 6 * 60e3, aguardarConexaoMs), rs = resultadosDe(b);
+  async function pedirConversa(mensagens, { tempoMs, aguardarConexaoMs = 0, temporario = false, aoParcial = null } = {}) {
+    exigirVersao(2, 0, 0);
+    let b;
+    try { b = await enfileirar({ mensagens, temporario }, tempoMs || Math.max(1, mensagens.length) * 6 * 60e3, aguardarConexaoMs, aoParcial); }
+    catch (e) {
+      /* o pedido caiu no meio (tempo, extensão recarregada, agente fechando): devolve o que JÁ saiu em vez de perder tudo */
+      const saiu = (e.parciais || []).filter(x => x && x.imagens && x.imagens.length);
+      if (saiu.length) return { resultados: e.parciais.map(x => x || { texto: '', blocos: [], imagens: [], erro: 'não saiu', tipo: 'PERDIDA' }), erro: String(e.message).slice(0, 300), interrompido: true };
+      throw e;
+    }
+    const rs = resultadosDe(b);
     if (b.erro && !rs.length) throw falhou(b, rs);
     return { resultados: rs, erro: b.erro ? String(b.erro).slice(0, 300) : '' };
   }
@@ -94,11 +103,17 @@ function criar({ porta = PORTA_PADRAO, token, log = () => {}, pastaExtensao = PA
         visto(req);
         /* 2026-11-28: a extensão só volta a buscar pedido depois de devolver o anterior. Se buscou com um ainda em andamento, ela foi recarregada (ou o Chrome reiniciou o serviço) e PERDEU o pedido:
            antes o agente esperava até o limite (até 98 min num carrossel) sem saber. Agora falha na hora e o agente pede de novo. */
-        for (const q of [...emAndamento.values()]) if (Date.now() - (q.entregueEm || 0) > 3000) finalizar(q.id, x => { estado.falhas++; estado.ultimoErro = 'A extensão reiniciou durante o pedido.'; x.reject(Object.assign(new Error('A extensão do Chrome reiniciou (foi recarregada?) durante o pedido: ele se perdeu. Peça de novo.'), { codigo: 'EXTENSAO_REINICIOU' })); }, { erro: 'A extensão reiniciou durante o pedido.' });
+        for (const q of [...emAndamento.values()]) if (Date.now() - (q.entregueEm || 0) > 3000) finalizar(q.id, x => { estado.falhas++; estado.ultimoErro = 'A extensão reiniciou durante o pedido.'; x.reject(Object.assign(new Error('A extensão do Chrome reiniciou (foi recarregada?) durante o pedido: ele se perdeu. Peça de novo.'), { codigo: 'EXTENSAO_REINICIOU', parciais: densos(x.parciais) })); }, { erro: 'A extensão reiniciou durante o pedido.' });
         const espera = Math.min(25, Math.max(0, Number(u.searchParams.get('espera')) || 0)) * 1000, t0 = Date.now();
         while (!fila.length && Date.now() - t0 < espera && !req.destroyed) { await new Promise(r => { esperando.push(r); setTimeout(r, 1000); }); vistoEm = Date.now(); }
         const p = fila.shift(); if (!p) { res.statusCode = 204; return res.end(); }
         p.entregueEm = Date.now(); emAndamento.set(p.id, p); return json(res, 200, Object.assign({ id: p.id }, p.carga));
+      }
+      if (u.pathname === '/parcial' && req.method === 'POST') {
+        vistoEm = Date.now(); const b = JSON.parse(await ler(req) || '{}'), p = emAndamento.get(String(b.id));
+        if (!p || !Number.isInteger(b.indice) || b.indice < 0 || b.indice > 200) return json(res, 404, { ok: false });
+        p.parciais[b.indice] = b.resultado || null; if (p.aoParcial) { try { p.aoParcial(b.indice, b.resultado); } catch (e) { /* aviso de progresso não derruba o pedido */ } }
+        return json(res, 200, { ok: true });
       }
       if (u.pathname === '/resultado' && req.method === 'POST') {
         vistoEm = Date.now(); const b = JSON.parse(await ler(req) || '{}');
@@ -126,7 +141,7 @@ function criar({ porta = PORTA_PADRAO, token, log = () => {}, pastaExtensao = PA
     srv.once('error', e => no(e.code === 'EADDRINUSE' ? new Error(`a porta ${porta} já está em uso (outro agente aberto?)`) : e));
     srv.listen(porta, '127.0.0.1', () => { const real = srv.address().port; gravarConfigExtensao(real); ok(real); });
   });
-  const parar = () => { fila.concat([...emAndamento.values()]).forEach(p => { clearTimeout(p.timer); p.reject(Object.assign(new Error('Agente encerrado.'), { codigo: 'TEMPO' })); }); fila.length = 0; emAndamento.clear(); acordar(); try { srv.close(); srv.closeAllConnections && srv.closeAllConnections(); } catch (e) { /* já fechado */ } };
+  const parar = () => { fila.concat([...emAndamento.values()]).forEach(p => { clearTimeout(p.timer); p.reject(Object.assign(new Error('Agente encerrado.'), { codigo: 'TEMPO', parciais: densos(p.parciais) })); }); fila.length = 0; emAndamento.clear(); acordar(); try { srv.close(); srv.closeAllConnections && srv.closeAllConnections(); } catch (e) { /* já fechado */ } };
 
   const api = { ligar, parar, pedir, pedirConversa, pedirInstagram, conectada, jaViu: () => vista, aguardarConexao, token, pastaExtensao, estado: () => Object.assign({ conectada: conectada(), versaoExtensao, naFila: fila.length, emAndamento: emAndamento.size }, estado), get porta() { return srv.address() && srv.address().port; } };
   return api;

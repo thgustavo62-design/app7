@@ -45,6 +45,8 @@ async function conversar(job) {
 chrome.runtime.onMessage.addListener((msg, remetente) => {
   if (!msg) return;
   if (msg.tipo === 'resultado') { const e = esperas.get(msg.id); if (e) e.resolver({ resultados: msg.resultados || [], instagram: msg.instagram, erro: msg.erro || '' }); }
+  /* v2: cada imagem que fica pronta vai ao agente na hora (guardada mesmo que o Chrome caia depois) */
+  if (msg.tipo === 'parcial' && esperas.has(msg.id)) config().then(c => c && ponte(c, '/parcial', { method: 'POST', body: JSON.stringify({ id: msg.id, indice: msg.indice, resultado: msg.resultado }) })).catch(() => { /* o resultado final ainda leva tudo */ });
   /* 'pulso' e 'pronto' não fazem nada: receber a mensagem já mantém este serviço acordado durante a conversa */
 });
 

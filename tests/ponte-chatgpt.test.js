@@ -109,23 +109,39 @@ b.addEventListener('click', () => { const pedido = campo.innerText; campo.innerT
   chat.insertAdjacentHTML('beforeend', '<div data-chatgpt-search-unit-key="u"><h4 data-conversation-role="user"><span>Você disse:</span></h4><div>' + pedido.slice(0, 40) + '</div></div>');
   b.setAttribute('aria-label', 'Parar'); chat.insertAdjacentHTML('beforeend', '<div data-talvt-turn-state="in_progress"><div data-chatgpt-search-unit-key="a"><h4 data-conversation-role="assistant"><span>ChatGPT disse:</span></h4><div class="r"></div></div></div>');
   const turno = chat.lastElementChild, alvo = chat;
-  if (/Confira esta arte/.test(pedido)) { window.__conferencias = (window.__conferencias || 0) + 1; const aprovada = window.__conferencias > 1 || window.__sempreAprova; setTimeout(() => { turno.querySelector('.r').textContent = JSON.stringify(aprovada ? { aprovada: true, problemas: [], textoLido: 'Título' } : { aprovada: false, problemas: ['a palavra propaganda está escrita propagnda'], textoLido: 'x' }); }, 300); setTimeout(() => { b.setAttribute('aria-label', 'Enviar'); turno.setAttribute('data-talvt-turn-state', 'complete'); }, 900); return; }
+  if (window.__semImagem && window.__semImagem.test(pedido) && !(window.__recupera && /sem fazer perguntas/.test(pedido))) { setTimeout(() => { turno.querySelector('.r').textContent = 'Qual estilo você prefere para a imagem?'; }, 300); setTimeout(() => { b.setAttribute('aria-label', 'Enviar'); turno.setAttribute('data-talvt-turn-state', 'complete'); }, 900); return; }
   setTimeout(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 500; const x = c.getContext('2d'); x.fillStyle = 'rgb(' + Math.floor(Math.random() * 255) + ',40,' + Math.floor(Math.random() * 255) + ')'; x.fillRect(0, 0, 400, 500); x.fillStyle = '#fff'; x.fillText(String(Math.random()), 10, 20); const im = new Image(); im.alt = 'Imagem 1 gerada'; im.onload = () => { alvo.appendChild(im); }; im.src = c.toDataURL('image/png'); }, 700);
   setTimeout(() => { b.setAttribute('aria-label', 'Enviar'); turno.setAttribute('data-talvt-turn-state', 'complete'); }, 1500); });
 </script></body>`;
 
-test('portão de qualidade: o ChatGPT confere a imagem; reprovou → refaz corrigindo os problemas e confere de novo', { skip: ARTE.acharEdge() ? false : 'sem Edge/Chrome neste computador', timeout: 120000 }, async () => {
+/* v2 (2026-11-28): sem portão de qualidade. Uma mensagem que falha tenta de novo (lembrando de gerar, sem perguntas) e, se continuar falhando, FICA PARA TRÁS: a conversa segue para a próxima. Cada imagem pronta é entregue na hora. */
+test('conversa v2: a imagem que o ChatGPT não gerou é repetida com o lembrete e sai; cada imagem é entregue na hora (aoPronto)', { skip: ARTE.acharEdge() ? false : 'sem Edge/Chrome neste computador', timeout: 150000 }, async () => {
   const { chromium } = require('playwright-core'); const b = await chromium.launch({ channel: 'msedge', headless: true }); const pg = await b.newPage();
   try {
-    await pg.setContent(PAGINA_IMG); await pg.addScriptTag({ path: path.join(__dirname, '..', 'scripts', 'analise-local', 'extensao-chatgpt', 'conversa.js') });
-    const r = await pg.evaluate(() => window.N7Conversa.conversarVarias([{ texto: 'Gere a imagem 1', imagem: true, verificar: { texto: 'Confira esta arte (imagem 1 de 1)', corrigir: 'Imagem 1 não passou. Problemas: {{problemas}}. Gere de novo.', max: 2 } }]));
-    assert.ok(!r.erro, r.erro); const v = r.resultados[0].verificacao; assert.equal(v.aprovada, true); assert.equal(v.tentativas, 1, 'reprovou uma vez, corrigiu e passou'); assert.equal(r.resultados[0].imagens.length, 1, 'entrega a imagem corrigida');
-    const pedidos = await pg.evaluate(() => window.__pedidos); assert.equal(pedidos.length, 4, 'gerar, conferir, corrigir, conferir'); assert.match(pedidos[2], /propagnda/, 'a correção leva o problema que o revisor achou');
-    assert.deepEqual((await pg.evaluate(() => window.__anexos)).map(a => a.nome), ['arte-para-conferir.png', 'arte-para-conferir.png'], 'a arte vai anexada para conferir');
-    /* nunca aprova: para depois do limite e devolve os problemas */
-    const pg2 = await b.newPage(); await pg2.setContent(PAGINA_IMG.replace('window.__conferencias > 1 || window.__sempreAprova', 'false')); await pg2.addScriptTag({ path: path.join(__dirname, '..', 'scripts', 'analise-local', 'extensao-chatgpt', 'conversa.js') });
-    const r2 = await pg2.evaluate(() => window.N7Conversa.conversarVarias([{ texto: 'Gere a imagem 1', imagem: true, verificar: { texto: 'Confira esta arte', corrigir: 'Corrija: {{problemas}}', max: 1 } }]));
-    assert.equal(r2.resultados[0].verificacao.aprovada, false); assert.equal(r2.resultados[0].verificacao.tentativas, 1); assert.match(r2.resultados[0].verificacao.problemas[0], /propagnda/);
+    await pg.setContent(PAGINA_IMG); await pg.evaluate(() => { window.__semImagem = /imagem 2/; window.__recupera = true; }); await pg.addScriptTag({ path: path.join(__dirname, '..', 'scripts', 'analise-local', 'extensao-chatgpt', 'conversa.js') });
+    const r = await pg.evaluate(() => { window.__prontas = []; return window.N7Conversa.conversarVarias([{ texto: 'Gere a imagem 1', imagem: true }, { texto: 'Gere a imagem 2', imagem: true }, { texto: 'Gere a imagem 3', imagem: true }], { aoPronto: (i, x) => window.__prontas.push([i, x.imagens.length]) }); });
+    assert.ok(!r.erro, 'a repetição com o lembrete deu certo: ' + r.erro); assert.deepEqual(r.resultados.map(x => x.imagens.length), [1, 1, 1], 'as três imagens saíram');
+    assert.deepEqual(await pg.evaluate(() => window.__prontas), [[0, 1], [1, 1], [2, 1]], 'cada imagem foi entregue assim que ficou pronta, na ordem');
+    const pedidos = await pg.evaluate(() => window.__pedidos); assert.equal(pedidos.length, 4, 'a 2ª mensagem foi repetida uma vez'); assert.match(pedidos[2], /Gere a imagem agora, sem fazer perguntas/, 'a repetição lembra de gerar');
+  } finally { await b.close(); }
+});
+
+test('conversa v2: imagem que continua sem sair NÃO derruba o carrossel: fica para trás (com o motivo) e a próxima é feita', { skip: ARTE.acharEdge() ? false : 'sem Edge/Chrome neste computador', timeout: 200000 }, async () => {
+  const { chromium } = require('playwright-core'); const b = await chromium.launch({ channel: 'msedge', headless: true }); const pg = await b.newPage();
+  try {
+    await pg.setContent(PAGINA_IMG); await pg.evaluate(() => { window.__semImagem = /imagem 2/; }); await pg.addScriptTag({ path: path.join(__dirname, '..', 'scripts', 'analise-local', 'extensao-chatgpt', 'conversa.js') });
+    const r = await pg.evaluate(() => { window.__prontas = []; return window.N7Conversa.conversarVarias([{ texto: 'Gere a imagem 1', imagem: true }, { texto: 'Gere a imagem 2', imagem: true }, { texto: 'Gere a imagem 3', imagem: true }], { aoPronto: (i, x) => window.__prontas.push([i, x.imagens.length, x.tipo || '']) }); });
+    assert.deepEqual(r.resultados.map(x => x.imagens.length), [1, 0, 1], 'a 1 e a 3 saíram; a 2 ficou para trás'); assert.equal(r.resultados[1].tipo, 'SEM_IMAGEM'); assert.match(r.resultados[1].erro, /Mensagem 2 de 3/); assert.match(r.erro, /Mensagem 2 de 3/);
+    assert.deepEqual(await pg.evaluate(() => window.__prontas), [[0, 1, ''], [1, 0, 'SEM_IMAGEM'], [2, 1, '']], 'o avisador também recebe a que ficou para trás');
+  } finally { await b.close(); }
+});
+
+test('conversa v2: ChatGPT deslogado (erro fatal) para na hora e marca o resto como não tentado, sem repetir', { skip: ARTE.acharEdge() ? false : 'sem Edge/Chrome neste computador', timeout: 60000 }, async () => {
+  const { chromium } = require('playwright-core'); const b = await chromium.launch({ channel: 'msedge', headless: true }); const pg = await b.newPage();
+  try {
+    await pg.setContent('<body><button data-testid="login-button">Log in</button></body>'); await pg.addScriptTag({ path: path.join(__dirname, '..', 'scripts', 'analise-local', 'extensao-chatgpt', 'conversa.js') });
+    const t0 = Date.now(), r = await pg.evaluate(() => window.N7Conversa.conversarVarias([{ texto: 'a', imagem: true }, { texto: 'b', imagem: true }]));
+    assert.deepEqual(r.resultados.map(x => x.tipo), ['LOGIN', 'PULADA']); assert.ok(Date.now() - t0 < 50000, 'não repetiu nem esperou à toa');
   } finally { await b.close(); }
 });
 
@@ -194,21 +210,22 @@ test('ponte: extensão que volta a buscar pedido com um ainda em andamento (foi 
   } finally { fim(); }
 });
 
-/* 2026-11-28: a conferência reprovava arte boa por detalhe que a própria lista manda ignorar (margem de 6%, rótulo da embalagem...). Se TODOS os problemas são desse tipo, a arte passa (vira observação). */
-test('portão de qualidade: só reclamação "ignorável" (margem, rótulo) → a arte passa sem gastar imagem; erro de verdade junto → continua corrigindo', { skip: ARTE.acharEdge() ? false : 'sem Edge/Chrome neste computador', timeout: 120000 }, async () => {
-  const { chromium } = require('playwright-core'); const b = await chromium.launch({ channel: 'msedge', headless: true });
-  const conversa = path.join(__dirname, '..', 'scripts', 'analise-local', 'extensao-chatgpt', 'conversa.js');
-  const ignorar = ['margem de seguran', 'r[óo]tulos?.*(diferen|tipogr|propor)', 'brilho|acabamento'];
-  try {
-    const rodar = async problemas => {
-      const pg = await b.newPage(); await pg.setContent(PAGINA_IMG.replace('window.__conferencias > 1 || window.__sempreAprova', 'window.__conferencias > 1').replace("['a palavra propaganda está escrita propagnda']", JSON.stringify(problemas))); await pg.addScriptTag({ path: conversa });
-      const r = await pg.evaluate(ign => window.N7Conversa.conversarVarias([{ texto: 'Gere a imagem 1', imagem: true, verificar: { texto: 'Confira esta arte', corrigir: 'Corrija: {{problemas}}', max: 1, ignorar: ign } }]), ignorar);
-      return { r, pedidos: await pg.evaluate(() => window.__pedidos) };
-    };
-    const a = await rodar(['O logotipo ultrapassa a margem de segurança superior de 6%.', 'Os rótulos apresentam pequenas diferenças tipográficas.']);
-    assert.equal(a.r.resultados[0].verificacao.aprovada, true); assert.equal(a.r.resultados[0].verificacao.tentativas, 0, 'não refez a imagem');
-    assert.equal(a.pedidos.length, 2, 'gerar e conferir, só'); assert.ok(a.r.resultados[0].verificacao.observacoes.some(o => /margem/.test(o)), 'o que o revisor notou vira observação');
-    const c = await rodar(['A palavra propaganda está escrita propagnda.', 'O brilho está excessivo.']);
-    assert.equal(c.r.resultados[0].verificacao.tentativas, 1, 'erro de verdade: corrige'); assert.match(c.pedidos[2], /propagnda/); assert.doesNotMatch(c.pedidos[2], /brilho/, 'a correção leva só o erro de verdade');
-  } finally { await b.close(); }
+/* v2: o que já saiu não se perde. A extensão entrega cada imagem pronta (/parcial); se o pedido cair no meio (extensão recarregada), o agente recebe o que já tinha saído. */
+test('ponte v2: imagens entregues por /parcial chegam ao agente na hora e sobrevivem à extensão recarregada no meio do pedido', async () => {
+  const { p, fim } = await novaPonte(); try {
+    assert.equal((await chamar(p, '/job?espera=0')).status, 204);
+    const vistas = [], pedido = p.pedirConversa([{ texto: 'a', imagem: true }, { texto: 'b', imagem: true }, { texto: 'c', imagem: true }], { tempoMs: 60000, aoParcial: (i, r) => vistas.push([i, r.imagens.length]) });
+    const job = await (await chamar(p, '/job?espera=5')).json(); assert.equal(job.mensagens.length, 3);
+    const img = { texto: '', blocos: [], imagens: [{ mime: 'image/png', b64: 'AAAA', w: 400, h: 500 }] };
+    assert.equal((await chamar(p, '/parcial', { method: 'POST', body: JSON.stringify({ id: job.id, indice: 0, resultado: img }) })).status, 200);
+    assert.equal((await chamar(p, '/parcial', { method: 'POST', body: JSON.stringify({ id: job.id, indice: 1, resultado: img }) })).status, 200);
+    assert.deepEqual(vistas, [[0, 1], [1, 1]], 'o agente foi avisado de cada imagem na hora');
+    assert.equal((await chamar(p, '/parcial', { method: 'POST', body: JSON.stringify({ id: 'inexistente', indice: 0, resultado: img }) })).status, 404, 'pedido desconhecido');
+    await new Promise(r => setTimeout(r, 3200)); assert.equal((await chamar(p, '/job?espera=0')).status, 204, 'a extensão foi recarregada e busca de novo');
+    const r = await pedido; assert.equal(r.interrompido, true); assert.match(r.erro, /reiniciou/);
+    assert.deepEqual(r.resultados.map(x => x.imagens.length), [1, 1], 'as duas imagens que já tinham saído foram aproveitadas');
+    /* sem nada pronto, a falha continua sendo falha */
+    const vazio = p.pedirConversa([{ texto: 'x', imagem: true }], { tempoMs: 60000 }), vazioOk = assert.rejects(vazio, e => e.codigo === 'EXTENSAO_REINICIOU');
+    await (await chamar(p, '/job?espera=5')).json(); await new Promise(r => setTimeout(r, 3200)); await chamar(p, '/job?espera=0'); await vazioOk;
+  } finally { fim(); }
 });

@@ -3,6 +3,9 @@
    Os "achadores" ficam juntos no topo: se o ChatGPT mudar o visual, é aqui (e só aqui) que se ajusta. */
 (function (raiz) {
   const dormir = ms => new Promise(r => setTimeout(r, ms));
+  /* erro com tipo. FATAIS (nada adianta tentar de novo): LOGIN, VERIFICACAO, CAMPO, LIMITE. Os outros (ESCRITA, NAO_ENVIADA, NAO_COMECOU, SEM_IMAGEM, DEMOROU, VAZIA, ANEXO) tentam de novo e, se falharem, deixam só ESSA imagem para trás. */
+  const falha = (tipo, msg) => Object.assign(new Error(msg), { tipo });
+  const FATAIS = ['LOGIN', 'VERIFICACAO', 'CAMPO', 'LIMITE'];
   const visivel = el => !!el && (el.offsetParent !== null || el.getClientRects().length > 0);
 
   const ACHA = {
@@ -16,6 +19,7 @@
     escrevendo: () => !!document.querySelector('[data-talvt-turn-state="in_progress"]'),
     /* mensagens da pessoa na página (o ChatGPT descarrega turnos antigos: só vale comparar antes x depois) */
     suas: () => document.querySelectorAll('[data-conversation-role="user"], [data-message-author-role="user"]').length,
+    suasEls: () => [...document.querySelectorAll('[data-conversation-role="user"], [data-message-author-role="user"]')],
     /* anexos prontos no campo de mensagem: cada um tem um botão "Remover <arquivo>" */
     anexos: () => [...document.querySelectorAll('form button[aria-label^="Remover"], form button[aria-label^="Remove"]')].filter(visivel).length,
     login: () => !!document.querySelector('[data-testid="login-button"], [data-testid="welcome-login-button"]') || /\/auth\/login|\/log-in/.test(location.pathname),
@@ -43,7 +47,7 @@
   async function anexar(campo, anexos, pulso) {
     const antes = ACHA.anexos(); let bytes = 0;
     for (const a of anexos) { campo.focus(); const f = paraArquivo(a); bytes += f.size; const dt = new DataTransfer(); dt.items.add(f); campo.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); await dormir(1200); pulso(); }
-    if (!(await esperar(() => ACHA.anexos() >= antes + anexos.length, 30000))) throw new Error('Não consegui anexar as imagens (logo/referências) no ChatGPT.');
+    if (!(await esperar(() => ACHA.anexos() >= antes + anexos.length, 30000))) throw falha('ANEXO', 'Não consegui anexar as imagens (logo/referências) no ChatGPT.');
     await dormir(2500 + Math.round(bytes / 1e6 * 1500));   // o envio dos arquivos termina
   }
 
@@ -87,9 +91,9 @@
   async function conversar(prompt, { pulso = () => {}, anexos = [], esperaImagem = false, tempoCampoMs = 40000, tempoEnvioMs = 45000, folgaEnvioMs = 45000, tempoRespostaMs = esperaImagem ? 8 * 60e3 : 6 * 60e3, estavelMs = esperaImagem ? 4000 : 2500 } = {}) {
     let campo = await esperar(() => { const c = ACHA.compositor(); return c && visivel(c) ? c : null; }, tempoCampoMs);
     if (!campo) {
-      if (ACHA.verificacao()) throw new Error('O ChatGPT pediu a verificação "sou humano": abra o chatgpt.com no Chrome e conclua uma vez.');
-      if (ACHA.login()) throw new Error('O ChatGPT não está logado neste Chrome: entre na conta da agência em chatgpt.com.');
-      throw new Error('Não achei o campo de mensagem do ChatGPT (o visual mudou?). Ajuste "compositor" em conversa.js.');
+      if (ACHA.verificacao()) throw falha('VERIFICACAO', 'O ChatGPT pediu a verificação "sou humano": abra o chatgpt.com no Chrome e conclua uma vez.');
+      if (ACHA.login()) throw falha('LOGIN', 'O ChatGPT não está logado neste Chrome: entre na conta da agência em chatgpt.com.');
+      throw falha('CAMPO', 'Não achei o campo de mensagem do ChatGPT (o visual mudou?). Ajuste "compositor" em conversa.js.');
     }
     await aguardarOciosa(pulso);
     const respostasAntes = ACHA.respostas(), antes = respostasAntes.length, elementosAntes = new Set(respostasAntes), textosAntes = new Set(respostasAntes.map(e => e.innerText)), textoAntes = respostasAntes.length ? respostasAntes[respostasAntes.length - 1].innerText : '', suasAntes = ACHA.suas();
@@ -98,11 +102,11 @@
     /* 2026-11-28 (C-F09, mensagem 1): depois de anexar as imagens o campo foi trocado/perdeu o foco e o texto NÃO entrou (campo 0 car., 5 anexos): a mensagem nunca saiu.
        Pega o campo de novo depois dos anexos e só segue com o texto de verdade dentro; tenta até 3 vezes. */
     for (let k = 0; k < 3; k++) { campo = ACHA.compositor() || campo; preencher(campo, prompt); await dormir(300); if (textoDoCampo(campo)) break; await dormir(700); pulso(); }
-    if (!textoDoCampo(campo)) throw new Error('Não consegui escrever a mensagem no campo do ChatGPT.' + retratoDaPagina());
+    if (!textoDoCampo(campo)) throw falha('ESCRITA', 'Não consegui escrever a mensagem no campo do ChatGPT.' + retratoDaPagina());
     const escreveu = true;
     const enviar = await esperar(() => ACHA.enviar(), 15000, 200);
     if (!enviar) {
-      if (!textoDoCampo(campo)) throw new Error('Não consegui escrever a mensagem no campo do ChatGPT.');
+      if (!textoDoCampo(campo)) throw falha('ESCRITA', 'Não consegui escrever a mensagem no campo do ChatGPT.');
       campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
     } else enviar.click();
     /* a resposta nova aparece. 2026-11-28: contar respostas não basta (o ChatGPT descarrega turnos antigos da página e, na imagem, o bloco da resposta só aparece no fim, ~4 min):
@@ -110,17 +114,19 @@
        só desiste cedo quando a mensagem NÃO saiu (texto ainda no campo). */
     const t0 = Date.now(); let ultimo = null, reenviou = false;
     /* enviada = apareceu mensagem sua nova, ou o texto que estava no campo sumiu junto com os anexos (o ChatGPT limpa o campo ao enviar) */
-    const novoBloco = el => !!el && (esperaImagem ? !textosAntes.has(el.innerText) : (!elementosAntes.has(el) && el.innerText !== textoAntes));
+    /* 2026-11-28: bloco que vem DEPOIS da minha mensagem na página é resposta nova mesmo com texto igual a uma resposta anterior (o ChatGPT repete "Qual estilo você prefere?"); turno antigo remontado fica ANTES dela */
+    const depoisDaMinha = el => { const us = ACHA.suasEls(); if (us.length <= suasAntes) return false; return !!(us[us.length - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING); };
+    const novoBloco = el => !!el && (esperaImagem ? (!textosAntes.has(el.innerText) || (!elementosAntes.has(el) && depoisDaMinha(el))) : (!elementosAntes.has(el) && (el.innerText !== textoAntes || depoisDaMinha(el))));
     const enviada = () => { if (ACHA.suas() > suasAntes) return true; const c = ACHA.compositor(); return escreveu && (!c || !textoDoCampo(c)) && ACHA.anexos() === 0; };
     for (;;) {
       pulso(); const rs = ACHA.respostas(), fim = rs[rs.length - 1], foi = enviada();
       /* 2026-11-28 (C-F09, mensagem 6): ao descarregar/recarregar turnos antigos a CONTAGEM de blocos subia sem haver resposta nova e a extensão leu a conferência anterior como se fosse a resposta ("respondeu sem gerar a imagem: {aprovada...}").
          Para imagem, só vale como início: imagem nova, ou bloco cujo texto nunca apareceu antes nesta conversa. Para texto: bloco a mais, ou bloco novo de texto diferente. */
       if (esperaImagem ? ((foi && novoBloco(fim)) || novasImagens().length) : (rs.length > antes || (foi && novoBloco(fim)))) { ultimo = fim || document.body; break; }
-      if (ACHA.limite()) throw new Error('O ChatGPT está com limite de uso no momento: tente de novo mais tarde.');
+      if (ACHA.limite()) throw falha('LIMITE', 'O ChatGPT está com limite de uso no momento: tente de novo mais tarde.');
       if (!foi && !reenviou && Date.now() - t0 > tempoEnvioMs) { reenviou = true; const b = ACHA.enviar(); if (b) b.click(); else campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })); }
-      if (!foi && Date.now() - t0 > tempoEnvioMs + folgaEnvioMs) throw new Error('A mensagem não foi enviada ao ChatGPT.' + retratoDaPagina());
-      if (foi && Date.now() - t0 > tempoRespostaMs) throw new Error('O ChatGPT recebeu a mensagem mas não começou a responder em ' + Math.round(tempoRespostaMs / 60e3) + ' min.' + retratoDaPagina());
+      if (!foi && Date.now() - t0 > tempoEnvioMs + folgaEnvioMs) throw falha('NAO_ENVIADA', 'A mensagem não foi enviada ao ChatGPT.' + retratoDaPagina());
+      if (foi && Date.now() - t0 > tempoRespostaMs) throw falha('NAO_COMECOU', 'O ChatGPT recebeu a mensagem mas não começou a responder em ' + Math.round(tempoRespostaMs / 60e3) + ' min.' + retratoDaPagina());
       await dormir(500);
     }
     /* só dá por terminada quando (1) já vimos o ChatGPT escrevendo ou passaram 25 s, (2) não está mais escrevendo e (3) há texto de verdade
@@ -132,58 +138,44 @@
       const agora = !!(ACHA.parar() || ACHA.escrevendo()); if (agora) { viuEscrever = true; desde = Date.now(); }
       const temConteudo = esperaImagem ? novasImagens().length > 0 : !!limpo(ultimo.innerText);
       if (!agora && temConteudo && (viuEscrever || Date.now() - inicio > 25000) && Date.now() - desde >= estavelMs) break;
-      if (!agora && esperaImagem && !temConteudo && novoBloco(ultimo) && limpo(ultimo.innerText) && (viuEscrever || Date.now() - inicio > 25000) && Date.now() - desde >= 8000) throw new Error('O ChatGPT respondeu sem gerar a imagem: ' + limpo(ultimo.innerText).slice(0, 200));
-      if (ACHA.limite()) throw new Error('O ChatGPT está com limite de uso no momento: tente de novo mais tarde.');
-      if (Date.now() - inicio > tempoRespostaMs) throw new Error('O ChatGPT demorou demais para terminar a resposta.');
+      if (!agora && esperaImagem && !temConteudo && novoBloco(ultimo) && limpo(ultimo.innerText) && (viuEscrever || Date.now() - inicio > 25000) && Date.now() - desde >= 8000) throw falha('SEM_IMAGEM', 'O ChatGPT respondeu sem gerar a imagem: ' + limpo(ultimo.innerText).slice(0, 200));
+      if (ACHA.limite()) throw falha('LIMITE', 'O ChatGPT está com limite de uso no momento: tente de novo mais tarde.');
+      if (Date.now() - inicio > tempoRespostaMs) throw falha('DEMOROU', 'O ChatGPT demorou demais para terminar a resposta.');
       await dormir(500);
     }
-    const r = await lerResposta(ultimo, esperaImagem ? novasImagens() : null); if (!r.texto && !r.imagens.length) throw new Error('A resposta do ChatGPT veio vazia.');
+    const r = await lerResposta(ultimo, esperaImagem ? novasImagens() : null); if (!r.texto && !r.imagens.length) throw falha('VAZIA', 'A resposta do ChatGPT veio vazia.');
     return r;
   }
 
-  /* o JSON da conferência: aceita bloco de código, texto em volta e quebra de linha solta */
-  function extrairObjeto(r) {
-    for (const bruto of [].concat((r && r.blocos) || [], (r && r.texto) || '')) {
-      const t = String(bruto).replace(/```(?:json)?/gi, ''), a = t.indexOf('{'), z = t.lastIndexOf('}'); if (a < 0 || z <= a) continue;
-      for (const c of [t.slice(a, z + 1), t.slice(a, z + 1).replace(/\r?\n/g, ' ')]) { try { const o = JSON.parse(c); if (o && typeof o === 'object') return o; } catch (e) { /* tenta o próximo */ } }
-    }
-    return null;
-  }
-  /* PORTÃO DE QUALIDADE de uma imagem: o ChatGPT confere a arte (com a imagem anexada) contra a lista de regras; se falhar, refaz corrigindo os problemas e confere de novo (até "max" vezes) */
-  async function conferirECorrigir(m, r, pulso) {
-    const v = m.verificar, max = Number.isFinite(v.max) ? v.max : 2; let tentativas = 0, ultima = null;
-    for (;;) {
-      const img = r.imagens && r.imagens[0]; if (!img) return { r, verificacao: { aprovada: false, problemas: ['Não há imagem para conferir.'], tentativas } };
-      const resp = await conversar(v.texto, { pulso, anexos: [{ nome: 'arte-para-conferir.png', mime: img.mime, b64: img.b64 }], esperaImagem: false });
-      const j = extrairObjeto(resp); ultima = j;
-      const obs = j && Array.isArray(j.observacoes) ? j.observacoes.map(x => String(x).slice(0, 200)).slice(0, 4) : [];
-      if (j && j.aprovada === true) return { r, verificacao: { aprovada: true, problemas: [], observacoes: obs, tentativas, textoLido: String(j.textoLido || '').slice(0, 300) } };
-      let problemas = (j && Array.isArray(j.problemas) && j.problemas.length ? j.problemas : ['A conferência não aprovou a arte.']).map(x => String(x).slice(0, 200)).slice(0, 6);
-      /* 2026-11-28: o ChatGPT reprovava arte boa por "problema" que a própria lista manda ignorar (margem de 6%, rótulo da embalagem, brilho...). O agente manda "ignorar" (expressões);
-         se TODOS os problemas apontados são desse tipo, a arte passa e eles viram observações (a equipe vê e pede ajuste no site). Não gasta imagem nem tempo. */
-      const ign = (v.ignorar || []).map(x => { try { return new RegExp(x, 'i'); } catch (e) { return null; } }).filter(Boolean);
-      if (j && ign.length) { const graves = problemas.filter(p => !ign.some(re => re.test(p))); if (!graves.length) return { r, verificacao: { aprovada: true, problemas: [], observacoes: obs.concat(problemas).slice(0, 6), tentativas, textoLido: String(j.textoLido || '').slice(0, 300) } }; problemas = graves; }
-      if (tentativas >= max) return { r, verificacao: { aprovada: false, problemas, tentativas, textoLido: String(j && j.textoLido || '').slice(0, 300) } };
-      tentativas++; await dormir(1200);
-      r = await conversar(String(v.corrigir || '').replace('{{problemas}}', problemas.join('; ')), { pulso, anexos: [], esperaImagem: true });
-    }
-  }
-
-  /* várias mensagens na MESMA conversa (ex.: os slides de um carrossel, mantendo o estilo). Se uma falha, devolve o que já saiu + o erro */
-  async function conversarVarias(mensagens, { pulso = () => {} } = {}) {
-    const resultados = [];
+  /* VÁRIAS mensagens na MESMA conversa (os slides de um carrossel, mantendo o estilo), UMA POR UMA:
+     - nunca reprova nem refaz arte (a análise de qualidade é outro passo, só de aviso, feito pelo agente);
+     - cada imagem que sai é entregue na hora (aoPronto), para o agente guardar mesmo que o Chrome caia depois;
+     - uma mensagem que falha tenta de novo (até "tentativas"); se continuar falhando, FICA DE FORA e a conversa segue para a próxima (a imagem que faltou é retomada pelo agente).
+       Só LOGIN/VERIFICACAO/CAMPO/LIMITE (fatais) ou duas falhas seguidas interrompem.
+     Devolve { resultados, erro }: resultados[i] = { texto, blocos, imagens } ou { erro, tipo } para a que ficou para trás. */
+  async function conversarVarias(mensagens, { pulso = () => {}, aoPronto = () => {}, tentativas = 2, pausaMs = 1500, repousoMs = 4000 } = {}) {
+    const resultados = [], erros = []; let seguidas = 0;
     for (let i = 0; i < mensagens.length; i++) {
-      const m = mensagens[i];
-      try {
-        let r = await conversar(m.texto, { pulso, anexos: m.anexos || [], esperaImagem: !!m.imagem });
-        if (m.imagem && m.verificar) { const c = await conferirECorrigir(m, r, pulso); r = Object.assign(c.r, { verificacao: c.verificacao }); }
-        resultados.push(r);
+      const m = mensagens[i]; let r = null, ultimoErro = null;
+      for (let t = 1; t <= tentativas && !r; t++) {
+        try {
+          if (t > 1) { await aguardarOciosa(pulso, 3 * 60e3); await dormir(repousoMs); }
+          /* repetição depois de "respondeu sem gerar a imagem" / "não começou": lembra de gerar, sem perguntas */
+          const texto = t > 1 && m.imagem ? m.texto + '\n\nGere a imagem agora, sem fazer perguntas e sem explicar.' : m.texto;
+          r = await conversar(texto, { pulso, anexos: m.anexos || [], esperaImagem: !!m.imagem });
+        } catch (e) { ultimoErro = e; if (FATAIS.includes(e.tipo) || e.tipo === 'DEMOROU') break; }   /* DEMOROU já esperou minutos: repetir só dobraria a espera (a imagem pode até chegar) */
       }
-      catch (e) { return { resultados, erro: `Mensagem ${i + 1} de ${mensagens.length}: ${e.message}` }; }
-      await dormir(1500);
+      if (r) { seguidas = 0; resultados.push(r); try { aoPronto(i, r); } catch (e) { /* aviso de progresso não derruba a conversa */ } }
+      else {
+        const msg = `Mensagem ${i + 1} de ${mensagens.length}: ${ultimoErro ? ultimoErro.message : 'sem resposta'}`; erros.push(msg); seguidas++;
+        const vazio = { texto: '', blocos: [], imagens: [], erro: msg, tipo: ultimoErro && ultimoErro.tipo || 'DESCONHECIDO' }; resultados.push(vazio); try { aoPronto(i, vazio); } catch (e) { /* idem */ }
+        if (ultimoErro && FATAIS.includes(ultimoErro.tipo)) { for (let k = i + 1; k < mensagens.length; k++) resultados.push({ texto: '', blocos: [], imagens: [], erro: 'não tentada: ' + msg, tipo: 'PULADA' }); break; }
+        if (seguidas >= 2) { for (let k = i + 1; k < mensagens.length; k++) resultados.push({ texto: '', blocos: [], imagens: [], erro: 'não tentada: duas mensagens seguidas falharam', tipo: 'PULADA' }); break; }
+      }
+      await dormir(pausaMs);
     }
-    return { resultados };
+    return { resultados, erro: erros.join(' | ').slice(0, 600) };
   }
 
-  raiz.N7Conversa = { conversar, conversarVarias, conferirECorrigir, extrairObjeto, ACHA, preencher };
+  raiz.N7Conversa = { conversar, conversarVarias, ACHA, preencher, FATAIS };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -134,29 +134,23 @@ const linhasDoSlide = s => {
   if (s.tipo === 'fechamento') return [`Chamada final (botão ou faixa de destaque): "${s.titulo}"`];
   return [`Título: "${s.titulo}"`, s.texto && `Texto de apoio: "${s.texto}"`].filter(Boolean);
 };
-/* pedido de conferência (e de correção) de UMA imagem: o ChatGPT confere só os ERROS GRAVES antes de a arte ir para a aprovação da equipe */
-function conferenciaDaImagem(item, r, kit, slide, i, n, linha, formato) {
-  const textos = linhasDoSlide(slide).join(' | '), regras = kit.dir ? BASE.regrasAtivas(kit.dir, linha) : [];
-  const logoDe = linha === 'club' ? `o logotipo do ${kit.clube}` : `o logotipo da ${kit.nome}`;
-  const linhaTxt = linha === 'club' ? `só a identidade do ${kit.clube}; nenhum logotipo ou elemento da farmácia normal (promoção, oferta)` : linha === 'farmacia' ? `nenhum logotipo, coroa, emblema ou cor especial do ${kit.clube || 'clube de benefícios'}` : 'identidade da própria empresa';
-  /* CONFERÊNCIA PROPORCIONAL (2026-11-28): o ChatGPT reprovava arte boa por detalhe (margem de 6%, marca na embalagem do produto, "pequena diferença" de proporção ou de rótulo, brilho) e gastava
-     imagens em correções que às vezes pioravam a arte. Agora só BLOQUEIA o que é erro de verdade; o resto vira observação e não reprova. Na dúvida, aprova: a equipe revisa no site e pede o ajuste. */
-  const texto = `Confira esta arte (imagem ${i + 1} de ${n}) antes de ela ir para a aprovação da equipe. Responda SOMENTE com um JSON: {"aprovada": boolean, "problemas": string[], "observacoes": string[], "textoLido": string}.
-REPROVE (aprovada=false) SOMENTE se houver um destes ERROS GRAVES:
-1. TEXTO ERRADO: falta algum destes textos, há letra trocada, palavra cortada ou escrita errada, ou há texto extra inventado (${textos}).
-2. LOGOTIPO: não aparece ${logoDe}, ou aparece de outra marca, ou está tão distorcido que não se reconhece. Pequena diferença de proporção, de posição ou de acabamento NÃO reprova.
-3. LINHA ERRADA: ${linhaTxt}.
-4. REGRA DA AGÊNCIA descumprida: ${regras.length ? regras.join('; ') : 'não há regras extras, ignore este item'}.
-5. CONTEÚDO CORTADO: texto ou produto principal cortado pela borda da imagem, ou formato diferente de ${formato}.
-6. PRODUTO: embalagem muito deformada ou ilegível, ou medicamento de tarja/receita aparecendo.
-7. ARTE QUEBRADA: falhas visíveis de geração (rosto ou mão deformados, objetos fundidos, ilegível) ou aparência claramente amadora.
-NÃO REPROVE por: margem de segurança, marca ou nome que faz parte da embalagem de um produto, pequenas diferenças de rótulo ou tipografia da embalagem, brilho ou acabamento, tamanho do logotipo dentro do razoável, gosto de composição ou cor. Se notar algo assim, escreva em "observacoes" e mantenha aprovada=true. "observacoes" é SÓ para ressalvas (algo que a equipe talvez queira ajustar); NÃO elogie nem confirme o que está certo: se não há ressalva, deixe "observacoes" vazio.
-NA DÚVIDA, APROVE: uma pessoa da equipe ainda revisa e pede ajuste pelo site. Perfeccionismo é o erro mais comum desta conferência: se a arte está boa para publicar, aprove, mesmo que você faria diferente.
-Se reprovar, liste cada erro grave, curto e específico (ex.: 'a palavra "propaganda" está escrita "propagnda"'). Em "textoLido" copie os textos que você leu na arte.`;
-  const corrigir = `A imagem ${i + 1} de ${n} teve estes erros graves: {{problemas}}. Gere a imagem ${i + 1} DE NOVO corrigindo SOMENTE esses erros, sem mudar mais nada: mesmo estilo, mesma composição, mesma paleta, mesmo logotipo e formato ${formato}, com os textos EXATAMENTE assim: ${textos}. Não faça perguntas: gere a imagem.`;
-  /* rede de segurança no código: se TODOS os problemas que o ChatGPT apontar forem destes tipos (a própria lista manda ignorar), a arte passa e eles viram observação */
-  const ignorar = ['margem de seguran', 'r[óo]tulos?.*(diferen|tipogr|propor)', 'embalagens?.*(diferen|original)', 'diferen[çc]as?.*(tipogr|r[óo]tulo|propor|embalagem)', 'brilho|acabamento|volum[ée]tric', 'propor[çc][ãa]o.*(logo|arquivo|oficial)', 'marcas?.*(embalagem|terceiros|leg[íi]ve)', 'terceiros.*embalagem'];
-  return { texto, corrigir, ignorar, max: 1 };                                                      /* no máximo UMA correção: mais que isso gasta imagem e costuma piorar */
+/* 2026-11-28 (v2): a "conferência" que BLOQUEAVA e mandava refazer a arte saiu de vez (reprovava arte boa, gastava imagens e minutos).
+   No lugar entra uma ANÁLISE só de aviso, feita UMA vez no fim, com todas as artes na mesma mensagem (1 pergunta, ~1 min). Ela nunca reprova nem refaz nada:
+   o que achar vira alerta ("possível ajuste") e a equipe decide no site com "Pedir ajuste". Também avisa quando dois slides ficaram com layout parecido. */
+const ANALISE_FINAL = true;
+const ELOGIO = /\b(corret[oa]s?|leg[ií]ve(l|is)|reconhec[ií]ve(l|is)|sem distor[cç][õo]es?( graves?)?|sem erros?|adequad[oa]s?|nenhum (erro|problema)|est[aá] (ok|bom|boa|certo)|conforme (o )?esperado)\b/i;
+const IGNORAR_ANALISE = [/margem de seguran/i, /r[óo]tulos?.*(diferen|tipogr|propor)/i, /embalagens?.*(diferen|original)/i, /diferen[çc]as?.*(tipogr|r[óo]tulo|propor|embalagem)/i, /brilho|acabamento|volum[ée]tric/i, /propor[çc][ãa]o.*(logo|arquivo|oficial)/i, /marcas?.*(embalagem|terceiros|leg[íi]ve)/i, /terceiros.*embalagem/i];
+function pedidoDeAnalise(kit, plano, linha, formato, artes) {
+  const regras = kit.dir ? BASE.regrasAtivas(kit.dir, linha) : [], logoDe = linha === 'club' ? `o logotipo do ${kit.clube}` : `o logotipo da ${kit.nome}`;
+  const esperado = plano.map((s, i) => `Imagem ${i + 1}: ${linhasDoSlide(s).join(' | ')}`).join('\n');
+  return `Estas são as ${artes} artes, NA ORDEM, de um carrossel de Instagram da ${kit.nome} (formato ${formato}). Faça uma ANÁLISE RÁPIDA, só para avisar a equipe: nada será refeito por causa dela.
+Responda SOMENTE com um JSON: {"imagens":[{"n":1,"erros":[],"ressalvas":[]}],"repeticao":[]}, com um item por imagem.
+"erros": APENAS estes casos, de forma curta e específica (ex.: 'a palavra "propaganda" está escrita "propagnda"'): (a) falta algum dos textos esperados, há letra trocada, palavra cortada ou escrita errada, ou texto extra inventado; (b) não aparece ${logoDe} ou aparece o de outra marca; (c) rosto ou mão deformado, objetos fundidos ou texto ilegível; ${regras.length ? '(d) descumpre uma regra da agência: ' + regras.join('; ') + '.' : '(d) não há regras extras.'}
+NÃO é erro: margem de segurança, marca ou nome na embalagem de um produto, diferença de rótulo, brilho, proporção do logotipo, gosto de composição ou de cor. NÃO elogie nem confirme o que está certo: se não há erro, "erros": [].
+"ressalvas": no máximo 1 por imagem, só se algo realmente atrapalha a leitura no celular; senão [].
+"repeticao": lista com os números das imagens que ficaram com o LAYOUT praticamente igual (ex.: ["3 e 5"]); se todas são diferentes entre si, [].
+TEXTOS ESPERADOS:
+${esperado}`;
 }
 
 /* 2026-11-28: a capa não pode parecer com as outras capas da marca (é a que mais chama atenção) e os slides são mais LIMPOS, mas cada um diferente (outro tipo de letra, outra imagem).
@@ -173,22 +167,55 @@ const CAPA_CONCEITOS = [
   { id: 'cartaz', texto: 'capa em estilo CARTAZ ousado: tipografia condensada em caixa alta, faixas diagonais, formas fortes e um único elemento visual de impacto' },
   { id: 'close', texto: 'capa em CLOSE: um detalhe do produto ou do tema muito ampliado (textura, gota, embalagem em macro) como fundo, com o título limpo e grande por cima' },
 ];
-const SLIDE_ESTILOS = [
-  'texto grande centralizado em fonte SERIFADA elegante, fundo liso e calmo, com um único ícone pequeno',
-  'título em letras CONDENSADAS em caixa alta alinhado à esquerda, com um número ou marcador grande ao lado e muito espaço em branco',
-  'frase em letra MANUSCRITA (script) sobre fundo suave, com uma ilustração simples de apoio',
-  'texto dentro de um CARTÃO arredondado, com o produto ou objeto recortado ao lado, fundo limpo',
-  'um dado ou número em DESTAQUE gigante e a explicação em letra pequena e fina embaixo',
-  'PERGUNTA em fonte fina e RESPOSTA em negrito de outra cor, em duas camadas bem separadas',
-  'imagem grande (foto realista ou objeto) de um lado e o texto em coluna estreita do outro, grade assimétrica',
-  'lista curta com 3 ÍCONES simples alinhados, cada um com uma linha de texto, fundo minimalista',
+/* v2 (2026-11-28): cada slide recebe uma FICHA com 4 escolhas independentes (layout, fundo, letra, imagem), sorteadas por código da pauta:
+   o layout nunca repete no carrossel; fundo e imagem nunca repetem em seguida; a letra não repete nos dois slides anteriores. Antes era um estilo único por slide e o ChatGPT acabava voltando ao mesmo desenho. */
+const SLIDE_LAYOUTS = [
+  { id: 'centrado', texto: 'texto grande CENTRALIZADO com muito espaço em branco ao redor e um único ícone pequeno; logotipo discreto no rodapé' },
+  { id: 'colunas', texto: 'imagem grande de um lado e o texto numa COLUNA estreita do outro (grade assimétrica); logotipo no canto superior' },
+  { id: 'cartao', texto: 'texto dentro de um CARTÃO arredondado grande sobre fundo de cor chapada; logotipo centralizado no topo' },
+  { id: 'numero', texto: 'um NÚMERO ou dado GIGANTE como protagonista e a explicação pequena logo abaixo; logotipo no canto inferior' },
+  { id: 'pergunta-resposta', texto: 'PERGUNTA em letra fina no alto e RESPOSTA em negrito de outra cor embaixo, em duas camadas bem separadas; logotipo no rodapé' },
+  { id: 'lista-icones', texto: 'lista curta de 3 itens, cada um com um ÍCONE simples alinhado à esquerda; logotipo no canto superior' },
+  { id: 'faixa', texto: 'uma FAIXA diagonal ou horizontal de cor carregando o título, com um objeto saindo da faixa; logotipo no topo' },
+  { id: 'tela-cheia', texto: 'foto ou cena em TELA CHEIA com o texto sobre uma faixa translúcida; logotipo em tamanho pequeno no canto' },
+];
+const SLIDE_FUNDOS = [
+  { id: 'claro', texto: 'fundo claro liso (branco ou off-white)' },
+  { id: 'cor-principal', texto: 'fundo chapado na cor principal da marca' },
+  { id: 'degrade', texto: 'fundo em degradê suave com as cores da marca' },
+  { id: 'escuro', texto: 'fundo escuro e profundo da paleta, com contraste alto' },
+  { id: 'destaque-suave', texto: 'fundo na cor de destaque da marca, bem suave' },
+  { id: 'padrao', texto: 'fundo claro com um padrão ou textura sutil da marca' },
+];
+const SLIDE_LETRAS = [
+  { id: 'serifada', texto: 'fonte SERIFADA elegante' },
+  { id: 'condensada', texto: 'letras CONDENSADAS em caixa alta' },
+  { id: 'manuscrita', texto: 'palavra-chave em letra MANUSCRITA (script) e o resto sem serifa' },
+  { id: 'arredondada', texto: 'sem serifa ARREDONDADA e amigável' },
+  { id: 'pesada', texto: 'negrito extra pesado de impacto' },
+  { id: 'fina', texto: 'fonte FINA e leve com UMA palavra em negrito' },
+];
+const SLIDE_IMAGENS = [
+  { id: 'objeto-3d', texto: 'objeto ou produto 3D recortado' },
+  { id: 'icone', texto: 'um ícone grande e simples' },
+  { id: 'ilustracao', texto: 'ilustração vetorial lúdica' },
+  { id: 'foto', texto: 'foto realista de pessoa ou de uma cena do cotidiano' },
+  { id: 'geometrico', texto: 'formas geométricas abstratas nas cores da marca' },
+  { id: 'infografico', texto: 'elemento de infográfico (seta, gráfico simples ou selo)' },
 ];
 const hashDe = t => [...String(t || '')].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+/* primeiro item (a partir de uma posição sorteada) que passa no teste; se nenhum passa, o da posição sorteada */
+const sortearDe = (lista, semente, serve) => { for (let k = 0; k < lista.length; k++) { const x = lista[(semente + k) % lista.length]; if (serve(x)) return x; } return lista[semente % lista.length]; };
 function escolherVariacao(item, n, recentes = []) {
-  const h = hashDe(item.codigo || item.titulo), livres = CAPA_CONCEITOS.filter(c => !recentes.includes(c.id)), pool = livres.length ? livres : CAPA_CONCEITOS;
-  const slides = []; let ant = -1;
-  for (let k = 1; k < n; k++) { let idx = (h + k * 3) % SLIDE_ESTILOS.length; if (idx === ant) idx = (idx + 1) % SLIDE_ESTILOS.length; slides.push(SLIDE_ESTILOS[idx]); ant = idx; }
-  return { capa: pool[h % pool.length], slides };
+  const h = hashDe(item.codigo || item.titulo), livres = CAPA_CONCEITOS.filter(c => !recentes.includes(c.id)), pool = livres.length ? livres : CAPA_CONCEITOS, fichas = [];
+  for (let k = 1; k < n; k++) {
+    const a = fichas[fichas.length - 1], b = fichas[fichas.length - 2];
+    const layout = sortearDe(SLIDE_LAYOUTS, h + k * 3, x => !fichas.some(f => f.layout.id === x.id)), fundo = sortearDe(SLIDE_FUNDOS, h + k * 5, x => !a || a.fundo.id !== x.id);
+    const letra = sortearDe(SLIDE_LETRAS, h + k * 7, x => (!a || a.letra.id !== x.id) && (!b || b.letra.id !== x.id)), imagem = sortearDe(SLIDE_IMAGENS, h + k * 11, x => !a || a.imagem.id !== x.id);
+    fichas.push({ layout, fundo, letra, imagem });
+  }
+  const slides = fichas.map(f => `LAYOUT: ${f.layout.texto}. FUNDO: ${f.fundo.texto}. LETRA: ${f.letra.texto}. IMAGEM DE APOIO: ${f.imagem.texto}`);
+  return { capa: pool[h % pool.length], slides, fichas };
 }
 
 /* uma mensagem por imagem, todas na mesma conversa para manter o estilo. Só a primeira leva os anexos */
@@ -231,14 +258,26 @@ CENA: ${cena}
 ANEXOS NESTA MENSAGEM: ${nomesAnexos}.
 NÃO FAÇA: promessa de cura ou de resultado, medicamento de tarja, pessoa famosa, logotipo de terceiros que não faça parte da embalagem dos produtos, texto extra, aparência de colagem barata. A marca que já está na embalagem de um produto real é permitida.${kit.evitar ? ' Evite também: ' + kit.evitar + '.' : ''}` };
     const anterior = plano[i - 1], proximo = plano[i + 1], elo = `Esta imagem vem depois de "${anterior.titulo || ''}"${proximo ? ` e antes de "${proximo.titulo || ''}"` : ' e encerra o carrossel'}. `;
-    return { imagem: true, texto: `${n > 1 ? roteiroRestante(i) : ''}Agora gere a imagem ${i + 1} de ${n} do MESMO ${nome}. ${elo} Mantenha a mesma família visual (paleta, logotipo e acabamento da marca), mas esta imagem é mais LIMPA e LEVE que a capa e DIFERENTE da anterior: ${variacao.slides[i - 1]}. Não repita o layout, o tipo de letra nem a imagem do slide anterior. Formato ${formato}, margem de segurança de 6%. Não faça perguntas: gere a imagem.
+    return { imagem: true, texto: `${n > 1 ? roteiroRestante(i) : ''}Agora gere a imagem ${i + 1} de ${n} do MESMO ${nome}. ${elo} Mantenha a mesma família visual (paleta, logotipo e acabamento da marca), mas esta imagem é mais LIMPA e LEVE que a capa e DIFERENTE da anterior: ${variacao.slides[i - 1]}. Não repita o layout, o tipo de letra nem a imagem do slide anterior. JÁ USADOS neste carrossel (não repita nenhum destes layouts): capa ${variacao.capa.id}${variacao.fichas.slice(0, i - 1).map((f, k) => `, slide ${k + 2} ${f.layout.id}/${f.letra.id}`).join('')}. Formato ${formato}, margem de segurança de 6%. Não faça perguntas: gere a imagem.
 TEXTOS (EXATAMENTE assim, sem erro de ortografia e sem nenhum outro texto):
 ${textos}
 CENA: ${cena}` };
   });
 }
 
-const CONFERIR_SO_CAPA = true;
+const RETOMADAS = 2;
+/* retomada: só as imagens que faltam, numa conversa NOVA. A primeira leva logotipo + capa e a imagem anterior já prontas como referência de estilo; as demais seguem em sequência */
+function mensagensDeContinuacao(msgs, faltam, prontas) {
+  return faltam.map((i, k) => {
+    const m = Object.assign({}, msgs[i]); if (k) { delete m.anexos; return m; }
+    if (i === 0) { m.anexos = msgs[0].anexos; return m; }                       // a capa também faltou: pedido completo da capa, com todos os anexos
+    const refs = [prontas[0], prontas[i - 1] && prontas[i - 1] !== prontas[0] ? prontas[i - 1] : null].filter(Boolean).map(a => anexoDe(a.arquivo));
+    m.anexos = (msgs[0].anexos || []).slice(0, 2).concat(refs);
+    m.texto = `Esta é a CONTINUAÇÃO de um carrossel que já está em andamento (a conversa recomeçou). Anexei o logotipo e as artes que já estão prontas (a capa${refs.length > 1 ? ' e a imagem anterior' : ''}): mantenha a mesma família visual delas (paleta, logotipo e acabamento), mas faça esta imagem DIFERENTE de todas as já feitas. ` + m.texto;
+    return m;
+  });
+}
+
 /* gera as artes no ChatGPT (pela extensão), enquadra no tamanho do post e devolve no mesmo formato do compositor de modelos */
 async function gerarArtesChatGPT(item, r, kit, pasta, c, { log = () => {}, edge, estado } = {}) {
   const plano = ARTE.planoDeSlides(r, item).slice(0, 8), vertical = /reels|story|stories/i.test(item.formato || ''), W = 1080, H = vertical ? 1920 : 1350;
@@ -256,29 +295,63 @@ async function gerarArtesChatGPT(item, r, kit, pasta, c, { log = () => {}, edge,
   const variacao = escolherVariacao(item, plano.length, recentes);
   if (estado) capasEstado[chaveCapas] = (capasEstado[chaveCapas] || []).filter(x => x.codigo !== item.codigo).concat({ codigo: item.codigo, id: variacao.capa.id }).slice(-12);
   const msgs = mensagensDeArte(item, r, kit, plano, vertical, arquivos.map(anexoDe), nomes, prods, handle, linha, variacao);
-  const formatoTxt = vertical ? '9:16' : '4:5'; /* 2026-11-28 (economizar tempo): a conferência custa 1 mensagem por imagem (~1/3 do tempo do carrossel). Só a CAPA é conferida (ela define o estilo de todas); os slides seguem em sequência e a equipe pede ajuste no site. Para conferir todos: CONFERIR_SO_CAPA = false */
-  msgs.forEach((m, i) => { if (CONFERIR_SO_CAPA && i > 0) return; m.verificar = conferenciaDaImagem(item, r, kit, plano[i], i, plano.length, linha, formatoTxt); });
-  const resp = await c.ponte.pedirConversa(msgs, { tempoMs: plano.length * 12 * 60e3 + 120e3, aguardarConexaoMs: 0, temporario: false });
+  const formatoTxt = vertical ? '9:16' : '4:5';
+  /* v2 (2026-11-28): UMA IMAGEM POR VEZ, sem portão. Cada imagem que chega é gravada na hora (o Chrome pode cair depois sem perder as anteriores).
+     Se alguma ficar para trás, o agente RETOMA só as que faltam numa conversa nova, anexando a capa e a imagem anterior como referência de estilo (como a equipe faz à mão).
+     No fim, uma análise só de aviso (ver pedidoDeAnalise). Nada reprova e nada é refeito sem a equipe pedir. */
   fs.mkdirSync(path.join(pasta, 'originais'), { recursive: true });
-  const artes = [], alertas = [];
-  for (let i = 0; i < resp.resultados.length; i++) {
-    const im = resp.resultados[i].imagens && resp.resultados[i].imagens[0]; if (!im) break;
-    const tipo = plano[i].tipo, nome = `${String(i + 1).padStart(2, '0')}_${tipo === 'conteudo' ? 'slide' : tipo}.png`, bruto = path.join(pasta, 'originais', 'chatgpt_' + nome);
-    fs.writeFileSync(bruto, Buffer.from(im.b64, 'base64'));
-    const arq = path.join(pasta, nome); await ARTE.enquadrar(bruto, arq, W, H, { edge }); artes.push({ nome, arquivo: arq, tipo, largura: W, altura: H });
+  const nomeDe = i => `${String(i + 1).padStart(2, '0')}_${plano[i].tipo === 'conteudo' ? 'slide' : plano[i].tipo}.png`, prontas = new Array(plano.length).fill(null);
+  let fila = Promise.resolve(), ultimoErro = '', ultimoCodigo = '', retomadas = 0;
+  const guardar = async (i, im) => {
+    if (prontas[i] || !im || !im.b64) return;
+    const nome = nomeDe(i), bruto = path.join(pasta, 'originais', 'chatgpt_' + nome), arq = path.join(pasta, nome);
+    fs.writeFileSync(bruto, Buffer.from(im.b64, 'base64')); await ARTE.enquadrar(bruto, arq, W, H, { edge });
+    prontas[i] = { nome, arquivo: arq, tipo: plano[i].tipo, largura: W, altura: H }; log(`Arte ${item.codigo}: imagem ${i + 1} de ${plano.length} pronta.`);
+  };
+  const FATAIS = ['LOGIN', 'VERIFICACAO', 'CAMPO', 'LIMITE'];
+  let faltam = plano.map((_, i) => i), rodada = 0;
+  while (faltam.length && rodada <= RETOMADAS) {
+    const mapa = faltam.slice(), job = rodada === 0 ? msgs : mensagensDeContinuacao(msgs, mapa, prontas);
+    let resp = null, fatal = false;
+    try {
+      resp = await c.ponte.pedirConversa(job, { tempoMs: job.length * 12 * 60e3 + 120e3, aguardarConexaoMs: rodada ? 90e3 : 0, temporario: false, aoParcial: (k, res) => { if (res && res.imagens && res.imagens[0]) fila = fila.then(() => guardar(mapa[k], res.imagens[0])).catch(e => log('Arte ' + item.codigo + ': não gravei a imagem ' + (mapa[k] + 1) + ': ' + e.message)); } });
+    } catch (e) { ultimoErro = e.message; ultimoCodigo = e.codigo || ''; fatal = ['SEM_EXTENSAO', 'EXTENSAO_ANTIGA'].includes(e.codigo); log(`Arte ${item.codigo}: ${e.message}`); }
+    await fila;
+    if (resp) {
+      ultimoErro = resp.erro || ultimoErro; fatal = fatal || resp.resultados.some(x => x && FATAIS.includes(x.tipo));
+      for (let k = 0; k < resp.resultados.length; k++) { const x = resp.resultados[k]; if (x && x.imagens && x.imagens[0] && !prontas[mapa[k]]) fila = fila.then(() => guardar(mapa[k], x.imagens[0])); }   // o que não chegou como parcial
+      await fila;
+    }
+    faltam = plano.map((_, i) => i).filter(i => !prontas[i]);
+    if (!faltam.length || fatal) break;
+    if (rodada < RETOMADAS) { retomadas++; log(`Arte ${item.codigo}: faltam ${faltam.length} imagem(ns) (${String(ultimoErro).slice(0, 160)}); retomando só ${faltam.length === 1 ? 'ela' : 'elas'} (${rodada + 1}/${RETOMADAS}).`); }
+    rodada++;
   }
-  if (!artes.length) throw new Error(resp.erro || 'o ChatGPT não devolveu nenhuma imagem');
-  /* 2026-11-28: imagem sem conferência (só a capa é conferida) NÃO é "reprovada": antes saía "Imagem 2 não passou na conferência:" com motivo vazio. Elogio ("texto correto", "logo reconhecível") também não é observação. */
-  const ELOGIO = /\b(corret[oa]s?|leg[ií]ve(l|is)|reconhec[ií]ve(l|is)|sem distor[cç][õo]es?( graves?)?|sem erros?|adequad[oa]s?|nenhum (erro|problema)|est[aá] (ok|bom|boa|certo))\b/i;
-  const slidesQ = resp.resultados.map((x, i) => ({ n: i + 1, conferida: !!x.verificacao, aprovada: !x.verificacao || !!x.verificacao.aprovada, tentativas: x.verificacao ? x.verificacao.tentativas : 0, problemas: x.verificacao && !x.verificacao.aprovada ? x.verificacao.problemas : [], observacoes: ((x.verificacao && x.verificacao.observacoes) || []).filter(o => !ELOGIO.test(o)) }));
-  const completas = artes.length === plano.length, reprovadas = slidesQ.filter(x => x.conferida && !x.aprovada);
-  const qualidade = { passou: completas && !reprovadas.length, linha, regras: kit.dir ? BASE.regrasAtivas(kit.dir, linha).length : 0, completas, slides: slidesQ, motivo: !completas ? `só ${artes.length} de ${plano.length} imagens` : reprovadas.length ? `${reprovadas.length} imagem(ns) não passaram na conferência` : '' };
-  const corrigidas = slidesQ.filter(x => x.aprovada && x.tentativas > 0).length; if (corrigidas) alertas.push(`${corrigidas} imagem(ns) foram corrigidas automaticamente na conferência antes de chegar aqui.`);
-  const notas = slidesQ.filter(x => x.aprovada && x.observacoes.length).map(x => `imagem ${x.n}: ${x.observacoes.slice(0, 2).join('; ')}`); if (notas.length) alertas.push('A conferência aprovou, mas notou (olhe e peça ajuste se quiser): ' + notas.join(' | ').slice(0, 400));
-  reprovadas.forEach(x => alertas.push(`Imagem ${x.n} não passou na conferência: ${x.problemas.slice(0, 2).join('; ')}`));
+  const artes = prontas.filter(Boolean);
+  if (!artes.length) throw Object.assign(new Error(ultimoErro || 'o ChatGPT não devolveu nenhuma imagem'), { codigo: ['SEM_EXTENSAO', 'EXTENSAO_ANTIGA'].includes(ultimoCodigo) ? ultimoCodigo : undefined });
+  /* análise final, só de aviso: UMA mensagem com todas as artes (miniaturas leves). Se falhar, segue sem ela */
+  let analisada = false; const alertas = [], avisosPorImagem = new Set();
+  if (ANALISE_FINAL && c.ponte && !faltam.length) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'n7-ana-'));
+    try {
+      const anexos = [], largura = 720, altura = Math.round(largura * H / W);
+      for (let i = 0; i < prontas.length; i += 4) await Promise.all(prontas.slice(i, i + 4).map(async (a, k) => { const d = path.join(tmp, `imagem-${i + k + 1}.jpg`); await ARTE.miniatura(a.arquivo, d, largura, altura, { edge }); anexos[i + k] = { nome: `imagem-${i + k + 1}.jpg`, mime: 'image/jpeg', b64: fs.readFileSync(d).toString('base64') }; }));
+      const ana = await c.ponte.pedirConversa([{ texto: pedidoDeAnalise(kit, plano, linha, formatoTxt, plano.length), anexos }], { tempoMs: 8 * 60e3, temporario: false });
+      const j = extrairJson(ana.resultados[0] || {}); analisada = Array.isArray(j.imagens);
+      (j.imagens || []).forEach(x => {
+        const n = Number(x && x.n), erros = (Array.isArray(x && x.erros) ? x.erros : []).map(e => String(e).trim()).filter(e => e && !ELOGIO.test(e) && !IGNORAR_ANALISE.some(re => re.test(e)));
+        if (n >= 1 && n <= plano.length && erros.length) { avisosPorImagem.add(n); alertas.push(`Possível ajuste na imagem ${n} (análise automática; nada foi refeito): ${erros.slice(0, 2).join('; ').slice(0, 200)}`); }
+      });
+      const rep = (Array.isArray(j.repeticao) ? j.repeticao : []).map(x => String(x).trim()).filter(Boolean); if (rep.length) alertas.push(`Layout parecido entre as imagens ${rep.slice(0, 3).join(', ')}: se quiser mais variação, use "Pedir ajuste".`);
+      log(`Arte ${item.codigo}: análise final ${avisosPorImagem.size ? avisosPorImagem.size + ' imagem(ns) com possível ajuste' : 'sem erros de texto/logo'}.`);
+    } catch (e) { log(`Arte ${item.codigo}: análise final não feita (${e.message}); as artes seguem normalmente.`); }
+    finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* temporário */ } }
+  }
+  const completas = artes.length === plano.length;
+  const qualidade = { passou: completas, linha, regras: kit.dir ? BASE.regrasAtivas(kit.dir, linha).length : 0, completas, analisada, avisos: avisosPorImagem.size, retomadas, slides: prontas.map((a, i) => a ? { n: i + 1, aprovada: true, tentativas: 0, problemas: [] } : null).filter(Boolean), motivo: completas ? '' : `só ${artes.length} de ${plano.length} imagens` };
   if (linha !== 'geral') alertas.push(linha === 'club' ? `Linha CLUBE (${kit.clube}): arte só com logo e padrão do clube.` : `Linha FARMÁCIA: arte normal com o logo da farmácia (sem elementos do ${kit.clube}).`);
   alertas.push('Arte gerada pelo ChatGPT: confira a ortografia dos textos, o logotipo e os produtos antes de aprovar (a IA pode errar letras).');
-  if (artes.length < plano.length) alertas.push(`Só ${artes.length} de ${plano.length} imagens foram geradas (${resp.erro || 'erro no ChatGPT'}). Use "Pedir ajuste" para refazer.`);
+  if (!completas) alertas.push(`Só ${artes.length} de ${plano.length} imagens foram geradas (${String(ultimoErro || 'erro no ChatGPT').slice(0, 160)}). Use "Pedir ajuste" para refazer as que faltam.`);
   if (!logo) alertas.push('Sem logotipo em PNG/JPG para anexar: o ChatGPT pode ter desenhado a marca por conta própria. Ponha logo.png na pasta de marcas.');
   if (bancoProd.some(b => b.remedio)) alertas.push('Um dos produtos da arte parece medicamento (' + bancoProd.filter(b => b.remedio).map(b => b.nome).join(', ').slice(0, 120) + '): confira as regras de publicidade (ANVISA) antes de aprovar.');
   if (!(kit.referencias || []).length && !daBiblioteca.length) alertas.push('Sem artes de referência da empresa: o estilo da arte foi livre.');
@@ -302,7 +375,11 @@ async function rascunhoDe(item, c, { pastaBase, estado, log = () => {}, edge } =
     let artesIA = null;
     if (c.modo === 'extensao' && c.artes !== 'modelo' && c.ponte && cota.imagens < c.artesPorDia) {
       try { const g = await gerarArtesChatGPT(item, r, kit, pasta, c, { log, edge, estado }); artesIA = g.artes; r.qualidade = g.qualidade; cota.imagens += g.n; r.alertas.push(...g.alertas); log(`Arte: ${g.n} imagem(ns) geradas pelo ChatGPT para ${item.codigo}.`); }
-      catch (e) { r.alertas.push('A arte pelo ChatGPT não saiu (' + e.message + '): usei o modelo da marca.'); log('Arte ChatGPT, ' + item.codigo + ': ' + e.message); }
+      catch (e) {
+        /* extensão desatualizada ou fora do ar: a pauta ESPERA (o agente pausa e tenta de novo) em vez de virar arte de modelo e sair da fila */
+        if (e.codigo === 'EXTENSAO_ANTIGA' || e.codigo === 'SEM_EXTENSAO') throw e;
+        r.alertas.push('A arte pelo ChatGPT não saiu (' + e.message + '): usei o modelo da marca.'); log('Arte ChatGPT, ' + item.codigo + ': ' + e.message);
+      }
     }
     if (artesIA) { r.artes = artesIA; r.imagens = artesIA.map(a => a.nome); } else {
     r.qualidade = { passou: false, linha: r.linha || '', regras: kit.dir ? BASE.regrasAtivas(kit.dir, r.linha || '').length : 0, completas: true, slides: [], motivo: 'arte pelo modelo simples (o ChatGPT não gerou a imagem): não conferida' };
@@ -347,4 +424,4 @@ function guardarVersoesAnteriores(destino, imagens) {
   for (const x of velhas) fs.renameSync(path.join(destino, x), path.join(guarda, x)); return velhas.length;
 }
 
-module.exports = { escolherVariacao, CAPA_CONCEITOS, SLIDE_ESTILOS, guardarVersoesAnteriores, decidirLinha, produtosDoBanco, garantirPadroes, slug, config, rascunhoDe, gerarArtesChatGPT, mensagensDeArte, produtosParaArte, conformidade, gerarTexto, normalizar, extrairJson, promptWeb, prompt, PROIBIDO };
+module.exports = { escolherVariacao, CAPA_CONCEITOS, SLIDE_LAYOUTS, SLIDE_FUNDOS, SLIDE_LETRAS, SLIDE_IMAGENS, pedidoDeAnalise, mensagensDeContinuacao, guardarVersoesAnteriores, decidirLinha, produtosDoBanco, garantirPadroes, slug, config, rascunhoDe, gerarArtesChatGPT, mensagensDeArte, produtosParaArte, conformidade, gerarTexto, normalizar, extrairJson, promptWeb, prompt, PROIBIDO };
