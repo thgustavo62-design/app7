@@ -229,8 +229,6 @@ function mensagensDeArte(item, r, kit, plano, vertical, anexos, nomesAnexos, pro
   const nome = n > 1 ? (/stor(y|ies)/i.test(item.formato || '') && !/reels/i.test(item.formato || '') ? 'sequência de stories' : 'carrossel') : (vertical ? 'capa de Reels' : 'post');
   const papel = t => t === 'capa' ? 'CAPA (gancho)' : t === 'fechamento' ? 'FECHAMENTO (chamada para ação)' : 'SLIDE';
   const roteiroTxt = plano.map((x, k) => `${k + 1}) ${papel(x.tipo)}: ${[x.titulo, x.texto || x.subtitulo].filter(Boolean).join(' — ')}`).join('\n');
-  /* 2026-11-28: depois da capa, cada mensagem leva só o que FALTA fazer (o que já foi feito sai da lista), como a equipe faz à mão: prompt mais curto, ChatGPT mais rápido e sem repetir o que já está pronto */
-  const roteiroRestante = i => `O QUE FALTA FAZER DO ${nome.toUpperCase()} (o que já está pronto saiu da lista; a imagem de agora é o primeiro item, e a ordem e a narrativa importam):\n${plano.slice(i).map((x, k) => `${i + k + 1}) ${papel(x.tipo)}: ${[x.titulo, x.texto || x.subtitulo].filter(Boolean).join(' — ')}`).join('\n')}\n`;
   const roteiroBloco = n > 1 ? `ROTEIRO COMPLETO DO ${nome.toUpperCase()} (a ordem e a narrativa importam; cada imagem é um passo e leva só o texto do seu passo):\n${roteiroTxt}\n` : '';
   const cenasVideo = (r.roteiro || []).length && /reels/i.test(item.formato || '') ? `ROTEIRO DO VÍDEO (a capa antecipa a primeira cena):\n${r.roteiro.slice(0, 6).map((x, k) => (k + 1) + ') ' + x).join('\n')}\n` : '';
   const sequenciaBloco = (item.sequencia || []).length ? `SEQUÊNCIA DA SEMANA (mantenha continuidade visual e narrativa com estas pautas, sem repetir o assunto nem a mesma cena):\n${item.sequencia.slice(0, 8).map(p => `- ${p.data.slice(5).split('-').reverse().join('/')} ${p.formato}: ${p.titulo}${p.antes ? ' (já foi)' : ''}`).join('\n')}\n` : '';
@@ -238,7 +236,7 @@ function mensagensDeArte(item, r, kit, plano, vertical, anexos, nomesAnexos, pro
     : ((r.produtos || []).length ? `Se mostrar produtos (${r.produtos.join(', ')}), use embalagens genéricas bonitas, SEM marca nem texto legível de terceiros.` : 'Não precisa mostrar produtos.');
   return plano.map((s, i) => {
     const textos = linhasDoSlide(s).concat(s.tipo === 'fechamento' && handle ? [`Perfil: "@${handle}"`] : []).join('\n');
-    const cena = i === 0 || s.tipo === 'capa' ? (r.briefArte || '') : `variação coerente com o tema "${r.arte && r.arte.titulo || item.titulo}"`;
+    const cena = i === 0 || s.tipo === 'capa' ? (r.briefArte || '') : `ilustre a ideia deste slide ("${s.titulo || ''}") com a imagem de apoio da ficha`;
     if (i === 0) return { imagem: true, anexos, texto: `Você é diretor de arte sênior de uma agência de marketing brasileira. Gere AGORA a imagem 1 de ${n} de um ${nome} de Instagram da ${kit.nome}. Não faça perguntas e não explique: apenas gere a imagem.
 
 ${regraLinha ? regraLinha + '\n' : ''}${regrasTxt}${roteiroBloco}${cenasVideo}${sequenciaBloco}DIREÇÃO DE ARTE (trabalhe como um designer sênior, não como um gerador de imagens):
@@ -257,8 +255,10 @@ PRODUTOS: ${prod}
 CENA: ${cena}
 ANEXOS NESTA MENSAGEM: ${nomesAnexos}.
 NÃO FAÇA: promessa de cura ou de resultado, medicamento de tarja, pessoa famosa, logotipo de terceiros que não faça parte da embalagem dos produtos, texto extra, aparência de colagem barata. A marca que já está na embalagem de um produto real é permitida.${kit.evitar ? ' Evite também: ' + kit.evitar + '.' : ''}` };
-    const anterior = plano[i - 1], proximo = plano[i + 1], elo = `Esta imagem vem depois de "${anterior.titulo || ''}"${proximo ? ` e antes de "${proximo.titulo || ''}"` : ' e encerra o carrossel'}. `;
-    return { imagem: true, texto: `${n > 1 ? roteiroRestante(i) : ''}Agora gere a imagem ${i + 1} de ${n} do MESMO ${nome}. ${elo} Mantenha a mesma família visual (paleta, logotipo e acabamento da marca), mas esta imagem é mais LIMPA e LEVE que a capa e DIFERENTE da anterior: ${variacao.slides[i - 1]}. Não repita o layout, o tipo de letra nem a imagem do slide anterior. JÁ USADOS neste carrossel (não repita nenhum destes layouts): capa ${variacao.capa.id}${variacao.fichas.slice(0, i - 1).map((f, k) => `, slide ${k + 2} ${f.layout.id}/${f.letra.id}`).join('')}. Formato ${formato}, margem de segurança de 6%. Não faça perguntas: gere a imagem.
+    /* 2026-11-28 (pedido do usuário): depois da capa, CADA ARTE vai com o roteiro DELA, separado: nada do roteiro total, da lista do que falta, nem dos títulos dos slides vizinhos.
+       O que diferencia uma arte da outra vem do código (a FICHA: layout, fundo, letra e imagem), não de uma lista de outros slides. */
+    return { imagem: true, texto: `Gere a imagem ${i + 1} de ${n} (${papel(s.tipo)}). Esta arte é independente das outras: faça SOMENTE o que está no roteiro dela, abaixo. Use a mesma paleta, o mesmo logotipo e o mesmo acabamento da marca, mas esta imagem é LIMPA e LEVE e segue esta ficha à risca: ${variacao.slides[i - 1]}. Formato ${formato}, margem de segurança de 6%. Não faça perguntas: gere a imagem.
+ROTEIRO DESTA ARTE (só este ${s.tipo === 'fechamento' ? 'fechamento' : 'slide'}):
 TEXTOS (EXATAMENTE assim, sem erro de ortografia e sem nenhum outro texto):
 ${textos}
 CENA: ${cena}` };

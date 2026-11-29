@@ -20,18 +20,21 @@ test('plano de imagens: o roteiro completo (todos os slides) manda; stories vira
   assert.equal(A.planoDeSlides({ arte: { titulo: 'x', slides: [{ titulo: 'a', texto: '' }, { titulo: 'b', texto: '' }, { titulo: 'c', texto: '' }] }, slides: ['um: dois'] }, { formato: 'Carrossel' }).length, 4);
 });
 
-test('pedido de arte: roteiro completo na capa e só o que falta nas seguintes, sequência da semana, direção de designer e conferência de design/continuidade', () => {
+test('pedido de arte: roteiro completo SÓ na capa; cada slide leva exclusivamente o roteiro dele, sequência da semana, direção de designer e conferência de design/continuidade', () => {
   const marcas = fs.mkdtempSync(path.join(os.tmpdir(), 'n7-mar-')); try {
     const kit = M.kit('minas-farma', { marcas }), r = { arte: { tag: 'Pós-Black', titulo: 'Comprou na Black?', cta: 'Fale com o farmacêutico', slides: [] }, slides: SLIDES, roteiro: ['Cena 1: mãos guardando caixas', 'Cena 2: gaveta organizada'], tipoPeca: 'educativo', produtos: [] };
     const item = { titulo: 'Pós-Black', formato: 'Carrossel', sequencia: [{ codigo: 'R-M09', titulo: 'Creatina para todos?', formato: 'Reels', data: '2026-12-02', antes: false }, { codigo: 'C-M08', titulo: 'Black Friday: ofertas', formato: 'Carrossel', data: '2026-11-26', antes: true }], perfil: {} };
     const plano = A.planoDeSlides(r, item), msgs = C.mensagensDeArte(item, r, kit, plano, false, [], 'nenhum', [], '', 'farmacia');
     assert.equal(msgs.length, 8);
     assert.match(msgs[0].texto, /ROTEIRO COMPLETO DO CARROSSEL/); assert.match(msgs[0].texto, /1\) CAPA \(gancho\)/); assert.match(msgs[0].texto, /8\) FECHAMENTO/);
-    /* depois da capa o que já foi feito sai da lista: prompt mais curto, como a equipe faz à mão */
-    msgs.slice(1).forEach((m, k) => { const i = k + 1; assert.match(m.texto, /O QUE FALTA FAZER DO CARROSSEL/); assert.doesNotMatch(m.texto, /ROTEIRO COMPLETO/); assert.match(m.texto, new RegExp('\\n' + (i + 1) + '\\) ')); assert.match(m.texto, /8\) FECHAMENTO/); for (let j = 1; j <= i; j++) assert.doesNotMatch(m.texto, new RegExp('\\n' + j + '\\) (CAPA|SLIDE|FECHAMENTO)'), 'a imagem ' + j + ' já está pronta: sai da lista'); });
-    assert.ok(msgs[7].texto.length < msgs[1].texto.length, 'quanto mais imagens prontas, mais curto o pedido');
+    /* 2026-11-28 (pedido do usuário): depois da capa, CADA arte vai com o roteiro DELA, separado: nada do roteiro total, nem da lista do que falta, nem de textos dos outros slides */
+    msgs.slice(1).forEach((m, k) => {
+      const i = k + 1, meu = plano[i].titulo;
+      assert.match(m.texto, /ROTEIRO DESTA ARTE/); assert.match(m.texto, new RegExp('imagem ' + (i + 1) + ' de 8')); assert.ok(m.texto.includes(meu), 'o slide ' + (i + 1) + ' leva o próprio título: ' + meu);
+      assert.doesNotMatch(m.texto, /ROTEIRO COMPLETO|O QUE FALTA FAZER|JÁ USADOS|MESMO carrossel|vem depois de|encerra o carrossel/, 'o slide ' + (i + 1) + ' não leva roteiro total, lista nem vizinhos');
+      plano.forEach((o, j) => { if (j !== i && o.titulo && o.titulo !== meu && !meu.includes(o.titulo)) assert.ok(!m.texto.includes(o.titulo), 'o slide ' + (i + 1) + ' leva o título do slide ' + (j + 1) + ': ' + o.titulo); });
+    });
     assert.match(msgs[0].texto, /DIREÇÃO DE ARTE \(trabalhe como um designer sênior/); assert.match(msgs[0].texto, /SEQUÊNCIA DA SEMANA/); assert.match(msgs[0].texto, /02\/12 Reels: Creatina para todos\?/); assert.match(msgs[0].texto, /26\/11 Carrossel: Black Friday: ofertas \(já foi\)/);
-    assert.match(msgs[3].texto, /Esta imagem vem depois de "De olho na validade" e antes de "Abriu\? Redobre a atenção\."/, 'cada imagem sabe o que veio antes e vem depois'); assert.match(msgs[7].texto, /encerra o carrossel/);
     const reels = C.mensagensDeArte({ titulo: 'R', formato: 'Reels', perfil: {} }, r, kit, [{ tipo: 'capa', titulo: 'T' }], true, [], 'x', [], '', 'farmacia')[0].texto; assert.match(reels, /ROTEIRO DO VÍDEO[^\n]*\n1\) Cena 1: mãos guardando caixas/, 'Reels: o roteiro das cenas vai junto');
   } finally { fs.rmSync(marcas, { recursive: true, force: true }); }
 });
@@ -73,7 +76,7 @@ test('variedade: capa com conceito próprio que não repete as recentes da marca
     const kit = M.kit('minas-farma', { marcas }), r = { arte: { tag: 'Pós-Black', titulo: 'Comprou na Black?', cta: 'Fale com o farmacêutico', slides: [] }, slides: SLIDES, roteiro: [], tipoPeca: 'educativo', produtos: [] }, item = { codigo: 'C-M09', titulo: 'Pós-Black', formato: 'Carrossel', perfil: {} };
     const plano = A.planoDeSlides(r, item), variacao = C.escolherVariacao(item, plano.length, []), msgs = C.mensagensDeArte(item, r, kit, plano, false, [], 'nenhum', [], '', 'farmacia', variacao);
     assert.match(msgs[0].texto, /CONCEITO DESTA CAPA/); assert.ok(msgs[0].texto.includes(variacao.capa.texto), 'a capa leva o conceito sorteado'); assert.match(msgs[0].texto, /a que mais chama atenção/);
-    msgs.slice(1).forEach((m, k) => { assert.ok(m.texto.includes(variacao.slides[k]), 'o slide ' + (k + 2) + ' leva o próprio estilo'); assert.match(m.texto, /mais LIMPA e LEVE que a capa e DIFERENTE da anterior/); assert.match(m.texto, /Não repita o layout, o tipo de letra nem a imagem do slide anterior/); assert.doesNotMatch(m.texto, /continuidade visual total/); });
+    msgs.slice(1).forEach((m, k) => { assert.ok(m.texto.includes(variacao.slides[k]), 'o slide ' + (k + 2) + ' leva o próprio estilo'); assert.match(m.texto, /LIMPA e LEVE e segue esta ficha à risca/); assert.doesNotMatch(m.texto, /continuidade visual total/); });
     /* sem variação passada, sorteia sozinho pelo código da pauta (estável) */
     const a = C.mensagensDeArte(item, r, kit, plano, false, [], 'nenhum', [], '', 'farmacia')[0].texto, b = C.mensagensDeArte(item, r, kit, plano, false, [], 'nenhum', [], '', 'farmacia')[0].texto; assert.equal(a, b);
   } finally { fs.rmSync(marcas, { recursive: true, force: true }); }
