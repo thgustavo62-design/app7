@@ -26,11 +26,24 @@ test('landing: nenhum script dentro do HTML (a política de segurança do site p
   assert.ok(!/\son[a-z]+="/i.test(html), 'sem manipuladores de evento inline');
   JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
 });
-test('landing: só cita cliente que autorizou (Altus) e não promete números', () => {
-  ['Minas Farma', 'Farma e Farma', 'Campo Forte', 'Minas Club', 'Farma Club'].forEach(n => assert.ok(!html.includes(n), `não cita ${n}`));
-  assert.ok(/Altus Contabilidade/.test(html), 'a Altus autorizou aparecer no portfólio');
-  assert.equal((html.match(/<article class="case">/g) || []).length, 1, 'só quem autorizou aparece (hoje, só a Altus)');
-  assert.ok(!/\d+\s?%/.test(html.replace(/<[^>]+>/g, ' ')), 'sem percentuais de resultado inventados');
+/* Lista de quem pode aparecer na página pública. Para tirar um cliente: apague o cartão em public/index.html e o nome daqui. */
+const AUTORIZADOS = ['Minas Farma', 'Farma e Farma', 'Campo Forte', 'Altus Contabilidade', 'Júnior Lopes'];
+test('landing: só cita os clientes da lista autorizada e não promete números', () => {
+  ['Minas Club', 'Farma Club', 'Werllem'].forEach(n => assert.ok(!html.includes(n), `não cita ${n}`));
+  const nomes = [...html.matchAll(/<article class="case">[\s\S]*?<h3>([^<]+)<\/h3>/g)].map(m => m[1]);
+  assert.deepEqual(nomes, AUTORIZADOS, 'os cartões de clientes são exatamente os da lista autorizada');
+  const clientes = html.slice(html.indexOf('id="clientes"'), html.indexOf('id="contato"'));
+  assert.ok(!/\d+\s?%|R\$|\d+\s?(vendas|seguidores|clientes novos)/i.test(clientes.replace(/<[^>]+>/g, ' ')), 'sem percentuais, valores ou números de resultado');
+  assert.ok(!/(?:^|[^a-z])(cura|garant)/i.test(clientes.replace(/<[^>]+>/g, ' ')), 'sem promessa de resultado');
+  assert.ok(!html.replace(/<[^>]+>/g, ' ').includes('Nova7 Produtora</h3>'), 'a própria agência não entra como cliente');
+});
+test('landing: cada cliente tem logo existente, link do Instagram e texto de alternativa', () => {
+  const cards = [...html.matchAll(/<article class="case">([\s\S]*?)<\/article>/g)].map(m => m[1]);
+  assert.equal(cards.length, AUTORIZADOS.length);
+  cards.forEach(c => {
+    const src = c.match(/<img src="(\/assets\/clientes\/[^"]+)" alt="([^"]+)"/); assert.ok(src, 'logo com alt'); assert.ok(fs.existsSync(pub(src[1].replace(/^\//, ''))), `${src[1]} existe`);
+    assert.match(c, /href="https:\/\/www\.instagram\.com\/[a-z0-9._]+\/" target="_blank" rel="noopener"/);
+  });
 });
 test('landing: contato configurável em um só lugar e com plano B (WhatsApp, e-mail, Instagram)', () => {
   const js = read('assets/js/landing.js');
