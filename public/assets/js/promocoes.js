@@ -401,7 +401,12 @@
 
   /* ---------- tela ---------- */
   async function draw(view, tab) {
-    const host = $("#pm-body", view); host.innerHTML = `<p class="src">Carregando a base de ${esc(clientOf(ui.loja).name)}…</p>`;
+    const host = $("#pm-body", view);
+    if (tab === "candidatos" && ["M","F"].includes(ui.loja) && root.N7Rotor) {
+      const rotor = $("#pm-rotor", view);
+      if (rotor && rotor.dataset.loja !== ui.loja) { rotor.dataset.loja = ui.loja; root.N7Rotor.mount(rotor, ui.loja, H); }
+    }
+    host.innerHTML = `<p class="src">Carregando a base de ${esc(clientOf(ui.loja).name)}…</p>`;
     let c;
     try {
       c = await loadLoja(ui.loja);
@@ -487,6 +492,7 @@
         <div class="seg" id="pm-loja" role="group" aria-label="Loja">${lojas.map(l => `<button type="button" data-v="${esc(l.key)}" aria-pressed="${l.key === ui.loja}">${esc(l.name)}</button>`).join("")}</div></div>
       <nav class="subtabs scroll in-side" aria-label="Central de Promoções">${TABS.map(([id, n]) => `<a href="#promocoes${id === "visao" ? "" : "/" + id}" ${id === tab ? 'aria-current="page"' : ""}>${n}</a>`).join("")}</nav>
       ${tab === "candidatos" ? `<div class="toolbar"><label class="lbl" for="pm-regra" style="margin:0">Regra de preço</label><select id="pm-regra">${Object.values(P.REGRAS).map(x => `<option value="${x.id}" ${x.id === ui.regra ? "selected" : ""}>${esc(x.nome)} · piso ${pct(x.margemMin)}</option>`).join("")}</select></div>` : ""}
+      ${tab === "candidatos" && ["M","F"].includes(ui.loja) ? '<section id="pm-rotor" class="panel"></section>' : ""}
       <div id="pm-body" class="view" style="gap:16px"></div>`;
     $$("#pm-loja button", view).forEach(b => { b.onclick = () => { ui.loja = b.dataset.v; saveUi(); render(view, H, tab); }; });
     const rg = $("#pm-regra", view); if (rg) rg.onchange = e => { ui.regra = e.target.value; saveUi(); draw(view, tab); };
