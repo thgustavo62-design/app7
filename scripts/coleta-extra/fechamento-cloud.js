@@ -60,6 +60,20 @@ async function ler({dia,login,senha,chromium}){
       if(new URL(page.url()).origin!==EXTRA_ORIGIN)throw new Error('Origem de vendas inesperada.');
       try { await page.getByRole('button',{name:'Sair',exact:true}).waitFor({timeout:22000}); }
       catch { throw new Error('Sessão não confirmada após abrir as vendas.'); }
+      // A rota pode abrir inicialmente em outro painel de vendas.
+      const filtro=page.locator('#vendas-filtro-de');
+      if(!await filtro.isVisible()){
+        const gestao=page.getByRole('button',{name:'Gestão de Venda',exact:true});
+        try { await gestao.click({timeout:16000}); }
+        catch { console.error('A aba de consulta Gestão de Venda não ficou disponível.'); throw new Error('Sem consulta de vendas.'); }
+      }
+      try{
+        await filtro.waitFor({state:'visible',timeout:16000});
+        await page.locator('#vendas-filtro-ate').waitFor({state:'visible',timeout:16000});
+        await page.locator('#vendas-filtro-status').waitFor({state:'visible',timeout:16000});
+        await page.locator('main select').filter({has:page.getByRole('option',{name:'Loja '+loja,exact:true})}).waitFor({state:'attached',timeout:16000});
+      }
+      catch { console.error('Filtros de data, situação ou loja não carregaram na consulta.'); throw new Error('Sem filtros confirmados.'); }
       const m=await page.evaluate(extraRead,{id:String(loja),day:dia});
       if(m?.erro||!m){
         const codigos = [
