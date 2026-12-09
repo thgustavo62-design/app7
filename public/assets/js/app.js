@@ -167,6 +167,7 @@
   /* origem dos números nos indicadores */
   const kpiS = src => (label, ...a) => kpi(label, a[0], a[1], a[2], a[3], src);
   const srcPlan = () => { const s = D.PLAN_SOURCE; if (!s) return "Calendário embutido"; if (s.source === "central") { const d = new Date(s.at); return `Central editorial · lida às ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; } return "Calendário: cópia embutida de 18/11"; };
+  const srcVenda = r => r.coletaExtra ? `Extra Farma · ${periodTxt(r.inicio)}` : srcWeek(r);
   const srcWeek = r => `Planilha Semanas · ${periodTxt(r.inicio)}${r.fonte ? " · " + esc(String(r.fonte).slice(0, 34)) : ""}`;
 
   /* ---------- navegação ---------- */
@@ -270,7 +271,6 @@
       <a class="nav-item" href="#painel">${ico("home")}<span>Painel</span></a>
       ${ACCESS.cerebro() ? `<a class="nav-item" href="#cerebro">${ico("target")}<span>Central de Inteligência</span></a>${subLinks("cerebro")}` : ""}
       ${ACCESS.insights() ? `<a class="nav-item" href="#insights">${ico("chart")}<span>Insights</span></a>` : ""}
-      ${COLETA ? `<a class="nav-item" href="/coleta-vendas.html">${ico("chart")}<span>Gestão de Vendas</span></a>` : ""}
       ${ACCESS.semana() ? `<a class="nav-item" href="#semana">${ico("file")}<span>Semana</span></a>${subLinks("semana")}` : ""}
       ${ACCESS.relatorios() ? `<a class="nav-item" href="#relatorios">${ico("list")}<span>Relatórios</span></a>` : ""}
       ${ACCESS.promocoes() ? `<a class="nav-item" href="#promocoes">${ico("tag")}<span>Promoções</span></a>${subLinks("promocoes")}` : ""}
@@ -310,9 +310,8 @@
     if (ACCESS.cerebro() && CLIENTS.some(c => has(c, "promocoes")) && window.N7VendasBrain) window.N7VendasBrain.ensure(() => { if (current === "cerebro" || current === "painel") route(); });
     if (ACCESS.cerebro() && window.N7CriacaoBrain) window.N7CriacaoBrain.ensure(CLIENTS.filter(c => has(c, "redes") || has(c, "criativos")).map(c => c.key), () => { if (current === "cerebro" || current === "painel") route(); });
     ROUTES[r].render(view, sub);
-    if (COLETA && window.N7PainelVendas && ["painel", "insights", "inteligencia"].includes(r)) {
-      const loja = r === "insights" ? (prefs.ins === "F" ? 4 : 3) : null;
-      window.N7PainelVendas.mount(view, loja);
+    if (COLETA && window.N7PainelVendas && (r === "painel" || CLIENTS.some(c => c.id === r && ["M","F"].includes(c.key)))) {
+      window.N7PainelVendas.ensure(() => { if (current === r) route(); });
     }
     scrollTo(0, 0);
     current = r;
@@ -321,7 +320,10 @@
 
   /* ---------- números vindos da tela Semana ---------- */
   const dec = AN.fmt.dec;
-  const allWeeks = () => store.get("weeks", []);
+  const allWeeks = () => {
+    const rows = store.get("weeks", []);
+    return COLETA && window.N7PainelVendas ? window.N7PainelVendas.semanas(rows) : rows;
+  };
   const analysisClients = () => CLIENTS.map(c => ({ key: c.key, name: c.name, services: c.services }));
   const lastClosedIso = () => AN.lastClosed("semana", new Date());
   const hasAds = n => Object.values(n.ads).some(x => x != null), hasIg = n => Object.values(n.ig).some(x => x != null), hasSales = n => n.vendas != null || n.dias.some(x => x != null);
@@ -349,7 +351,7 @@
     }
     if (has(c, "varejo")) {
       const lw = latestWith(c, hasSales), list = [];
-      if (lw) { const cc = clientAt(analyzeAt(lw.inicio), c); list.push(kpiS(srcWeek(lw))(`Vendas ${periodTxt(lw.inicio)}`, cc.row.vendas == null ? "sem total" : brl(cc.row.vendas), cc.mesmosDias && cc.mesmosDias.pct != null ? `${delta(cc.mesmosDias.pct)} nos mesmos dias da semana` : "sem base de comparação", "money", "green"), kpi("Ticket médio", cc.d.ticket == null ? "sem dado" : brl(cc.d.ticket), cc.row.compras != null ? `${int(cc.row.compras)} compras` : "", "cart")); }
+      if (lw) { const cc = clientAt(analyzeAt(lw.inicio), c); list.push(kpiS(srcVenda(lw))(`Vendas ${periodTxt(lw.inicio)}`, cc.row.vendas == null ? "sem total" : brl(cc.row.vendas), cc.mesmosDias && cc.mesmosDias.pct != null ? `${delta(cc.mesmosDias.pct)} nos mesmos dias da semana` : "sem base de comparação", "money", "green"), kpi("Ticket médio", cc.d.ticket == null ? "sem dado" : brl(cc.d.ticket), cc.row.compras != null ? `${int(cc.row.compras)} compras` : "", "cart")); }
       else list.push(kpi("Vendas", "sem dado", "informe na tela Semana", "money", "green"));
       out.varejo = list;
     }
@@ -458,11 +460,15 @@
     const week = ps.filter(p => { const d = toDate(p.date); return d >= mon && d <= sun; }).sort((a, b) => a.date.localeCompare(b.date));
     const varejo = CLIENTS.filter(c => has(c, "varejo")), trafego = CLIENTS.filter(c => has(c, "trafego"));
     const ini = AN.periodsWith(allWeeks().filter(r => r.inicio <= lastClosedIso()), "semana").pop();
-    const an = ini ? analyzeAt(ini) : null;
     const kp = [kpiS("Cadastro do site")("Clientes ativos", String(CLIENTS.length), SVC.ORDER.map(s => [s, CLIENTS.filter(c => has(c, s)).length]).filter(x => x[1]).map(([s, n]) => `${n} ${SVC.SERVICES[s].short.toLowerCase()}`).join(" · ") || "cadastre em Configurações", "list")];
     if (anyPosts) kp.push(kpiS(srcPlan())("Pautas publicadas", `${pub} de ${ps.length}`, `plano Nov–Dez · <b class="tnum" style="color:var(--red)">${late}</b> atrasadas`, "cal", "amber"));
     /* cada farmácia à parte: nunca somamos vendas nem anúncios de lojas diferentes */
-    if (an) varejo.forEach(c => { const cc = clientAt(an, c); if (cc && cc.row.vendas != null) kp.push(kpiS(`Planilha Semanas · ${periodTxt(ini)}`)(`Vendas · ${c.short} ${periodTxt(ini)}`, brl(cc.row.vendas), cc.mesmosDias && cc.mesmosDias.pct != null ? `${delta(cc.mesmosDias.pct)} nos mesmos dias da semana` : "sem base de comparação", "money", "green")); });
+    varejo.forEach(c => {
+      const lw = latestWith(c, hasSales);
+      if (!lw) return;
+      const cc = clientAt(analyzeAt(lw.inicio), c);
+      if (cc && cc.row.vendas != null) kp.push(kpiS(srcVenda(lw))(`Vendas · ${c.short} ${periodTxt(lw.inicio)}`, brl(cc.row.vendas), cc.mesmosDias && cc.mesmosDias.pct != null ? `${delta(cc.mesmosDias.pct)} nos mesmos dias da semana` : "sem base de comparação", "money", "green"));
+    });
     if (kp.length < 4 && anyPosts) kp.push(kpiS(srcPlan())("Aguardando aprovação", String(ps.filter(p => p.status === "apr").length), "pautas na etapa de aprovação", "list", "amber"));
     v.innerHTML = `
       <div class="page-head"><div><div class="eyebrow">Painel da agência · ${CLIENTS.length} contas</div><h1>${esc(saudacao())}</h1>
@@ -488,7 +494,7 @@
       <div class="grid g2">
         ${varejo.length && ini ? `<div class="panel">${banner("money", "Vendas por semana", varejo.map(c => c.name).join(" e "))}
           <div class="panel-body"><div class="legend">${varejo.map(c => `<span><i class="sw" style="background:var(${c.color})"></i>${esc(c.name)}</span>`).join("")}</div>
-          <div class="chart" id="p-sales" data-label="Vendas por semana"></div><p class="src">Vendas informadas na tela Semana. Semana sem total aparece como lacuna.</p></div></div>` : ""}
+          <div class="chart" id="p-sales" data-label="Vendas por semana"></div><p class="src">Fechamentos completos do Extra Farma e dados informados na tela Semana. Semana sem total aparece como lacuna.</p></div></div>` : ""}
         ${D.ROUTINE.length ? `<div class="panel">${banner("clock", "Rotina da agência", "Fluxo semanal definido pela diretoria")}
           <div class="panel-body"><div class="week" style="grid-template-columns:1fr">${D.ROUTINE.map(([d, t], i) => `<div class="day ${TODAY.getDay() === i + 1 ? "today" : ""}"><b>${d}${TODAY.getDay() === i + 1 ? " · hoje" : ""}</b><span>${t}</span></div>`).join("")}</div>
           <p class="notice info">Antes de publicar: edição, revisão farmacêutica ou agronômica, validação do cliente, arquivo final no Drive e confirmação do agendamento.</p></div></div>` : ""}
@@ -724,7 +730,8 @@
       ${alerts.length ? alerts.map(s => `<p class="notice"><b>${esc(s.classe)} · ${esc(s.titulo)}.</b> ${esc(s.texto)}</p>`).join("") : `<p class="src">Nenhum alerta de saturação ou de custo nos números informados${sig ? "" : ""}.</p>`}`;
   }
   function varejoSection(c) {
-    const head = `<div class="section-title"><h2>${SVC.SERVICES.varejo.name}</h2><span>vendas informadas na tela Semana · comparação do mesmo dia da semana</span></div>`;
+    const dia = COLETA ? window.N7PainelVendas?.latest(c.key) : null;
+    const head = `<div class="section-title"><h2>${SVC.SERVICES.varejo.name}</h2><span>${dia ? `Último dia fechado: ${dm(dia.dia)} · ${brl(dia.totalCentavos / 100)} · ${int(dia.compras)} compras` : "vendas informadas na tela Semana · comparação do mesmo dia da semana"}</span></div>`;
     const lw = latestWith(c, hasSales);
     if (!lw) return head + noteSemana("Sem números de vendas.");
     const a = analyzeAt(lw.inicio), cc = clientAt(a, c), prev = cc.prev;

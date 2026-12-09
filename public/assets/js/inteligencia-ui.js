@@ -129,22 +129,41 @@
     return (await r.json()).lojas || {};
   }
 
+  function fechamento(c, d) {
+    const total = n => (n / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const kp = (rot, val, sub) => `<div class="kpi"><small>${rot}</small><strong>${val}</strong><em>${sub}</em></div>`;
+    const sort = (xs, key) => [...xs].sort((a,b) => b[key] - a[key] || a.nome.localeCompare(b.nome));
+    const prods = (d.produtos || []).filter(x => x.tipo === "produto"), cats = d.categorias || [];
+    return `<p class="src"><b>Fechamento de ${dm(d.dia)}</b> · Extra Farma · ${esc(c.name)}</p>
+      <div class="kpis k3">${kp("Vendas líquidas", total(d.totalCentavos), "vendas ativas")}${kp("Compras", int(d.compras), d.compras ? "ticket " + total(d.totalCentavos / d.compras) : "sem ticket")}${kp("Produtos vendidos", int(prods.length), int(d.unidades) + " unidades registradas")}</div>
+      <div class="section-title"><h3>O que mais vendeu</h3><span>por unidades no fechamento</span></div>
+      ${tabela([["Produto"], ["Vendeu", 1], ["Qtd", 1]], sort(prods, "unidades").slice(0,12).map(x => `<tr>${prod({desc:x.nome})}${celula(total(x.centavos),1)}${celula(int(x.unidades),1)}</tr>`), "Sem produtos no fechamento.")}
+      <div class="section-title"><h3>Categorias</h3><span>por unidades no fechamento</span></div>
+      ${tabela([["Categoria"], ["Vendeu", 1], ["Qtd", 1]], sort(cats, "unidades").slice(0,14).map(x => `<tr><td>${esc(x.nome)}</td>${celula(total(x.centavos),1)}${celula(int(x.unidades),1)}</tr>`), "Sem categorias no fechamento.")}`;
+  }
+
   const PASSOS = [["ver", "1", "Ver", "o que aconteceu"], ["decidir", "2", "Decidir", "o que fazer"], ["criar", "3", "Criar", "rascunhos"], ["medir", "4", "Medir", "funcionou?"]];
   const memo = { passo: "ver" };
   function render(view, Hh, sub) {
     const clientes = Hh.clients();
     if (!clientes.length) { view.innerHTML = `<p class="notice">Nenhuma farmácia com a Central de Promoções ativa.</p>`; return; }
-    const atual = clientes.find(c => c.id === sub || c.key === sub) || clientes[0]; let lojas = null;
+    const atual = clientes.find(c => c.id === sub || c.key === sub) || clientes[0]; let lojas = null, diario = null;
     view.innerHTML = `<div class="head"><div><h2>Inteligência de vendas</h2><p class="src">Do número ao plano de marketing, em 4 passos: ver o que vendeu, decidir o que fazer, criar os rascunhos e medir se funcionou. Só produto e categoria: nenhum dado de cliente entra aqui.</p></div></div><div class="ar-abas" role="tablist" aria-label="Farmácia">${clientes.map(c => `<a class="btn" role="tab" href="#inteligencia/${esc(c.id)}" aria-pressed="${c.id === atual.id}">${esc(c.name)}</a>`).join("")}</div>
       <div class="in-passos" role="tablist" aria-label="Passo">${PASSOS.map(([id, n, nome, sub2]) => `<button type="button" class="btn" role="tab" data-passo="${id}" aria-pressed="${memo.passo === id}"><b>${n}</b> ${nome}<small>${sub2}</small></button>`).join("")}</div><div id="in-corpo"><p class="src">Carregando…</p></div>`;
-    const corpo = () => view.querySelector("#in-corpo");
+    const alvo = view.querySelector("#in-corpo");
+    const corpo = () => view.querySelector("#in-corpo") === alvo ? alvo : null;
     const pinta = () => { const el = corpo(); if (!el || lojas == null) return; const a = lojas[atual.key] || null;
-      el.innerHTML = memo.passo === "decidir" ? decidir(atual, a) : memo.passo === "criar" ? criar(atual, a, Hh) : memo.passo === "medir" ? medir(atual, a, Hh) : pagina(atual, a, Hh, { semTopo: true }); };
+      el.innerHTML = memo.passo === "decidir" ? decidir(atual, a) : memo.passo === "criar" ? criar(atual, a, Hh) : memo.passo === "medir" ? medir(atual, a, Hh) : (diario ? fechamento(atual, diario) : a ? pagina(atual, a, Hh, { semTopo: true }) : semAnalise(atual)); };
     view.querySelectorAll("[data-passo]").forEach(b => { b.onclick = () => { memo.passo = b.dataset.passo; view.querySelectorAll("[data-passo]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); pinta(); }; });
     view.onclick = e => { const g = e.target.closest && e.target.closest("[data-go]"); if (g && Hh.go) Hh.go(g.dataset.go, g.dataset.ideias ? atual.key : undefined, !!g.dataset.ideias); };
-    carregar().then(l => { lojas = l; pinta(); }).catch(e => { const el = corpo(); if (el) el.innerHTML = `<p class="notice">${esc(e.message)}</p>`; });
+    Promise.allSettled([carregar(), root.N7PainelVendas?.detalhe(atual.key)]).then(([hist, rec]) => {
+      lojas = hist.status === "fulfilled" ? hist.value : {};
+      diario = rec.status === "fulfilled" ? rec.value : null;
+      if (hist.status === "rejected" && !diario) { const el = corpo(); if (el) el.innerHTML = `<p class="notice">${esc(hist.reason.message)}</p>`; }
+      else pinta();
+    });
   }
 
-  root.N7Inteligencia = { render, pagina, decidir, criar, medir };
+  root.N7Inteligencia = { render, pagina, decidir, criar, medir, fechamento };
   if (typeof module !== "undefined" && module.exports) module.exports = root.N7Inteligencia;
 })(typeof window !== "undefined" ? window : globalThis);
