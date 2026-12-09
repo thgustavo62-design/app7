@@ -58,8 +58,21 @@ async function ler({dia,login,senha,chromium}){
     for(const loja of [3,4]){
       await page.goto(START,{waitUntil:'domcontentloaded',timeout:40000});
       if(new URL(page.url()).origin!==EXTRA_ORIGIN)throw new Error('Origem de vendas inesperada.');
+      try { await page.getByRole('button',{name:'Sair',exact:true}).waitFor({timeout:22000}); }
+      catch { throw new Error('Sessão não confirmada após abrir as vendas.'); }
       const m=await page.evaluate(extraRead,{id:String(loja),day:dia});
-      if(m?.erro||!m)throw new Error('Loja '+loja+': a leitura e a conciliação não fecharam.');
+      if(m?.erro||!m){
+        const codigos = [
+          [/Sessão expirada/, 'sessão ainda não carregada'], [/Layout de vendas/, 'layout não reconhecido'],
+          [/Resumo da origem| totais do dia inteiro/, 'resumo não confirmado'],
+          [/extensão do relatório|Navegação do relatório|Uma página de vendas/, 'paginação não confirmada'],
+          [/recorte mudou/, 'filtro variou'], [/Colunas de vendas/, 'colunas não reconhecidas'],
+          [/Uma linha não pertence/, 'linha fora do recorte'], [/Totais das páginas/, 'totais divergentes']
+        ];
+        const motivo=codigos.find(([rx])=>rx.test(m?.erro||''))?.[1] || 'validação do relatório';
+        console.error('Leitura interrompida para loja '+loja+': '+motivo+'.');
+        throw new Error('Conciliação não fechou.');
+      }
       result.push(C.snapshot(loja,dia,m,Date.now()));
       console.log('Conciliação concluída para loja '+loja+'.');
     }
