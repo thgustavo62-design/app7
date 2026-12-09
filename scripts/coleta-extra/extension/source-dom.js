@@ -45,7 +45,7 @@ const extrairVendas = async({id,day})=>{
         if(++repeated<3)continue;
         const labels=[...row.querySelectorAll('p')].map(p=>p.textContent.trim());
         const val=(rx)=>{const xs=labels.filter(s=>rx.test(s));if(xs.length!==1)throw new Error('Resumo da origem incompleto.');return xs[0].replace(rx,'').trim();};
-        const amount=s=>{s=s.trim().replace(/^R\$\s*/,'');if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+),\d{2}$/.test(s))throw new Error('Valor líquido inválido.');return Number(s.replace(/[.,]/g,''));};
+        const amount=s=>{s=s.trim().replace(/^R\$\s*/,'');if(!/^-?(?:\d+|\d{1,3}(?:\.\d{3})+),\d{2}$/.test(s))throw new Error('Valor líquido inválido.');return Number(s.replace(/[.,]/g,''));};
         const count=s=>{if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(s.trim()))throw new Error('Contagem inválida.');return Number(s.replaceAll('.',''));};
         const totalCentavos=amount(val(/\s+líquido$/i)), compras=count(val(/\s+cupons?$/i)), unidades=count(val(/\s+unidades?$/i));
         function pag(){
