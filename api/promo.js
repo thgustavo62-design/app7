@@ -6,6 +6,7 @@
    Só equipe: quem edita (admin ou editor) importa e salva; leitura só consulta; usuário cliente não entra. */
 const { getRepo } = require('../lib/db');
 const P = require('../lib/promo-store');
+const R = require('../lib/rotor-cloud');
 const { send, readJson, query, sameSiteRequest, handle } = require('../lib/http');
 const { authUser } = require('../lib/guard');
 
@@ -15,6 +16,11 @@ module.exports = handle(async (req, res) => {
   if (user.trocar) return send(res, 403, { error: 'trocar_senha' });
   const repo = getRepo(), q = query(req);
   if (req.method === 'GET') {
+    if(q.acao==='rotor'){
+      if(!['M','F'].includes(q.loja))return send(res,400,{error:'Selecione uma das duas farmácias.'});
+      await P.needLoja(repo,user,q.loja);
+      return send(res,200,{loja:q.loja,snapshot:await R.backend().ler(q.loja)},{'Cache-Control':'no-store'});
+    }
     if (!q.loja) return send(res, 200, { lojas: (await P.lojasDo(repo, user)).map(c => ({ key: c.key, name: c.name, color: c.color, id: c.id })), podeEditar: P.canWrite(user) });
     await P.needLoja(repo, user, q.loja);
     return send(res, 200, Object.assign({ podeEditar: P.canWrite(user) }, await P.load(repo, q.loja)));

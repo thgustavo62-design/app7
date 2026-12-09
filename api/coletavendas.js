@@ -1,12 +1,22 @@
 const S=require('../lib/coleta-vendas');
+const R=require('../lib/rotor-cloud');
 const { handle,send,readJson,query }=require('../lib/http');
 const { authUser }=require('../lib/guard');
 
-function handler({ backend=S.backend, auth=authUser, token=()=>process.env.VENDAS_COLETOR_TOKEN, now=()=>new Date(), hook=()=>S.urlHook(process.env.VENDAS_VERCEL_DEPLOY_HOOK,process.env.VENDAS_VERCEL_PROJECT_ID), request=fetch }={}){
+function handler({ backend=S.backend, rotorBackend=R.backend, auth=authUser, token=()=>process.env.VENDAS_COLETOR_TOKEN, now=()=>new Date(), hook=()=>S.urlHook(process.env.VENDAS_VERCEL_DEPLOY_HOOK,process.env.VENDAS_VERCEL_PROJECT_ID), request=fetch }={}){
   return handle(async(req,res)=>{
     if(req.method==='POST'){
       if(!S.autorizado(req.headers.authorization,token())) return send(res,401,{error:'Chave do coletor inválida ou não configurada.'});
       const q=query(req);
+      if(q.acao==='rotor'){
+        if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return send(res,415,{error:'Use application/json.'});
+        const limite=2000000;
+        if(Number(req.headers['content-length'])>limite)return send(res,413,{error:'Pedido grande demais.'});
+        const d=R.validar(await readJson(req,limite),now());
+        if(!d)return send(res,400,{error:'O Rotor exige o catálogo conferido e fechado para as duas lojas.'});
+        const gravado=await rotorBackend().salvar(d);
+        return send(res,200,{ok:true,dia:d.dia,coletadoEm:d.coletadoEm,gravado});
+      }
       if(q.acao==='redeploy'){
         if(!S.dataValida(q.dia)||!S.ehFechamento(q.dia,now()))return send(res,400,{error:'Informe um dia cujo fechamento já passou das 22h.'});
         const target=hook();
