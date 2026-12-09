@@ -38,7 +38,7 @@ async function enviar({base,token,dia,snapshots,redeploy,request=fetch}){
 }
 async function ler({dia,login,senha,chromium}){
   if(!login||!senha)throw new Error('Falta a conta de leitura para o Extra Farma.');
-  const browser=await chromium.launch({headless:true});
+  const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_BROWSER_CHANNEL==='chrome'?{channel:'chrome'}:{})});
   try{
     const ctx=await browser.newContext({locale:'pt-BR',timezoneId:'America/Sao_Paulo',acceptDownloads:false});
     const page=await ctx.newPage();
@@ -53,6 +53,7 @@ async function ler({dia,login,senha,chromium}){
     }
     try{await page.getByRole('button',{name:'Sair',exact:true}).waitFor({timeout:22000});}
     catch{throw new Error('Não foi possível confirmar login na origem; nada enviado.');}
+    console.log('Sessão do Extra Farma confirmada.');
     const result=[];
     for(const loja of [3,4]){
       await page.goto(START,{waitUntil:'domcontentloaded',timeout:40000});
@@ -60,6 +61,7 @@ async function ler({dia,login,senha,chromium}){
       const m=await page.evaluate(extraRead,{id:String(loja),day:dia});
       if(m?.erro||!m)throw new Error('Loja '+loja+': a leitura e a conciliação não fecharam.');
       result.push(C.snapshot(loja,dia,m,Date.now()));
+      console.log('Conciliação concluída para loja '+loja+'.');
     }
     return result;
   }finally{await browser.close();}
