@@ -45,6 +45,7 @@
   const dataLonga = () => { const t = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }); return t[0].toUpperCase() + t.slice(1); };
   const REG = window.N7Registry || { clients: [], users: [] };
   const IS_CLIENT = ME.tipo === "cliente", IS_ADMIN = !IS_CLIENT && ME.papel === "admin";
+  const COLETA = ["M","F"].some(k => Array.isArray(ME.empresas) && ME.empresas.includes(k)) || (IS_ADMIN && !(ME.empresas || []).length);
   const CAN_WRITE = !IS_CLIENT && (ME.papel === "admin" || ME.papel === "editor");
   const has = (c, s) => SVC.has(c, s);
   let CLIENTS = [], CL = {}, byId = {};
@@ -313,7 +314,6 @@
       const loja = r === "insights" ? (prefs.ins === "F" ? 4 : 3) : null;
       window.N7PainelVendas.mount(view, loja);
     }
-  const COLETA = ["M","F"].some(k => Array.isArray(ME.empresas) && ME.empresas.includes(k)) || (IS_ADMIN && !(ME.empresas || []).length);
     scrollTo(0, 0);
     current = r;
   }
