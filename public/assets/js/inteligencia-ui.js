@@ -129,39 +129,122 @@
     return (await r.json()).lojas || {};
   }
 
+  const moeda = n => n == null ? "—" : (n / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const dataPt = iso => iso ? dm(iso) + "/" + iso.slice(0, 4) : "";
   function fechamento(c, d) {
-    const total = n => (n / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const { dias, confirmados, detalhados } = d;
+    if (!dias.length) return '<p class="notice info">Escolha uma data válida.</p>';
+    const ini = dias[0].dia, fim = dias[dias.length - 1].dia;
+    const semana = dias.length === 7;
+    const topo = `<p class="src"><b>${semana ? "Semana de " + dataPt(ini) + " a " + dataPt(fim) : "Fechamento de " + dataPt(ini)}</b> · Extra Farma · ${esc(c.name)}<br>Horário de Brasília · fechamento a partir das 22h.</p>`;
+    const diaDia = semana ? `<div class="section-title"><h3>Dia a dia</h3><span>segunda a domingo</span></div>
+      ${tabela([["Dia"], ["Vendas líquidas",1], ["Compras",1]], dias.map(({dia,resumo},i) => `<tr><td>${["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][i]} ${dm(dia)}</td>${resumo ? celula(moeda(resumo.totalCentavos),1) + celula(int(resumo.compras),1) : '<td colspan="2">Sem fechamento confirmado</td>'}</tr>`), "")}` : "";
+    if (!confirmados) return topo + '<p class="notice info">Nenhum fechamento confirmado neste período. Falta de coleta não significa venda zero.</p>' + diaDia;
+    const status = semana ? `<p class="notice info">${confirmados === 7 ? "Semana completa" : "Semana parcial"}: <b>${confirmados} de 7 dias confirmados</b>.${confirmados < 7 ? " Os totais somam apenas os dias confirmados." : ""}</p>` : "";
+    const aviso = detalhados < confirmados ? `<p class="notice info">Detalhes disponíveis para ${detalhados} de ${confirmados} dias confirmados. Os rankings consideram só os dias com detalhe; os totais incluem todos os fechamentos confirmados.</p>` : "";
     const kp = (rot, val, sub) => `<div class="kpi"><small>${rot}</small><strong>${val}</strong><em>${sub}</em></div>`;
-    const sort = (xs, key) => [...xs].sort((a,b) => b[key] - a[key] || a.nome.localeCompare(b.nome));
-    const prods = (d.produtos || []).filter(x => x.tipo === "produto"), cats = d.categorias || [];
-    return `<p class="src"><b>Fechamento de ${dm(d.dia)}</b> · Extra Farma · ${esc(c.name)}</p>
-      <div class="kpis k3">${kp("Vendas líquidas", total(d.totalCentavos), "vendas ativas")}${kp("Compras", int(d.compras), d.compras ? "ticket " + total(d.totalCentavos / d.compras) : "sem ticket")}${kp("Produtos vendidos", int(prods.length), int(d.unidades) + " unidades registradas")}</div>
-      <div class="section-title"><h3>O que mais vendeu</h3><span>por unidades no fechamento</span></div>
-      ${tabela([["Produto"], ["Vendeu", 1], ["Qtd", 1]], sort(prods, "unidades").slice(0,12).map(x => `<tr>${prod({desc:x.nome})}${celula(total(x.centavos),1)}${celula(int(x.unidades),1)}</tr>`), "Sem produtos no fechamento.")}
-      <div class="section-title"><h3>Categorias</h3><span>por unidades no fechamento</span></div>
-      ${tabela([["Categoria"], ["Vendeu", 1], ["Qtd", 1]], sort(cats, "unidades").slice(0,14).map(x => `<tr><td>${esc(x.nome)}</td>${celula(total(x.centavos),1)}${celula(int(x.unidades),1)}</tr>`), "Sem categorias no fechamento.")}`;
+    const sort = xs => [...xs].sort((a,b) => b.centavos - a.centavos || b.unidades - a.unidades || a.nome.localeCompare(b.nome, "pt-BR") || (a.codigo || "").localeCompare(b.codigo || ""));
+    const ordenados = sort(d.produtos), categorias = sort(d.categorias);
+    const linhaProduto = x => `<tr>${prod({desc:x.nome,categoria:"Cód. " + x.codigo})}${celula(moeda(x.centavos),1)}${celula(int(x.unidades),1)}</tr>`;
+    const colsProduto = [["Produto"], ["Vendeu", 1], ["Qtd", 1]];
+    const restantes = ordenados.length <= 12 ? "" : `<details><summary class="src">Ver os outros ${int(ordenados.length - 12)} produtos</summary>${tabela(colsProduto, ordenados.slice(12).map(linhaProduto), "")}</details>`;
+    return topo + status + `
+      <div class="kpis k3">${kp("Vendas líquidas", moeda(d.totalCentavos), "nos fechamentos confirmados")}${kp("Compras", int(d.compras), "nos fechamentos confirmados")}${kp("Ticket médio", moeda(d.ticketCentavos), "vendas líquidas ÷ compras")}</div>
+      ${diaDia}${aviso}
+      <div class="section-title"><h3>O que mais vendeu</h3><span>${detalhados ? int(d.produtos.length) + " códigos distintos · 12 maiores em R$" : "por valor vendido"}</span></div>
+      ${tabela(colsProduto, ordenados.slice(0,12).map(linhaProduto), detalhados ? "Sem produtos vendidos nos dias com detalhe." : "Detalhe de produtos indisponível.")}${restantes}
+      <div class="section-title"><h3>Categorias</h3><span>Por vendas líquidas · conforme o Extra Farma</span></div>
+      ${tabela([["Categoria"], ["Vendeu", 1], ["Qtd", 1]], categorias.map(x => `<tr><td>${esc(x.nome)}</td>${celula(moeda(x.centavos),1)}${celula(int(x.unidades),1)}</tr>`), detalhados ? "Sem categorias nos dias com detalhe." : "Detalhe de categorias indisponível.")}`;
+  }
+
+  function notaDecisao(d) {
+    if (!d.confirmados) return "Não há fechamentos confirmados para o período selecionado em Ver. Não use a ausência de dados como sinal de queda nas vendas.";
+    if (d.confirmados < d.dias.length) return `Há ${d.confirmados} de ${d.dias.length} fechamentos confirmados no período selecionado em Ver. Não compare o total com uma semana completa.`;
+    if (d.detalhados < d.confirmados) return "Nem todos os fechamentos do período selecionado em Ver têm detalhe disponível. Não interprete ausência no ranking como falta de venda.";
+    return "O período selecionado em Ver tem todos os fechamentos e detalhes. Use os rankings para identificar itens a conferir; eles não informam estoque, margem ou efeito da divulgação.";
   }
 
   const PASSOS = [["ver", "1", "Ver", "o que aconteceu"], ["decidir", "2", "Decidir", "o que fazer"], ["criar", "3", "Criar", "rascunhos"], ["medir", "4", "Medir", "funcionou?"]];
-  const memo = { passo: "ver" };
+  const memo = { passo: "ver", filtros: new Map() };
   function render(view, Hh, sub) {
     const clientes = Hh.clients();
     if (!clientes.length) { view.innerHTML = `<p class="notice">Nenhuma farmácia com a Central de Promoções ativa.</p>`; return; }
-    const atual = clientes.find(c => c.id === sub || c.key === sub) || clientes[0]; let lojas = null, diario = null;
+    const atual = clientes.find(c => c.id === sub || c.key === sub) || clientes[0]; let lojas = null, histErro = "", fonte = null;
+    const painel = root.N7PainelVendas;
     view.innerHTML = `<div class="head"><div><h2>Inteligência de vendas</h2><p class="src">Do número ao plano de marketing, em 4 passos: ver o que vendeu, decidir o que fazer, criar os rascunhos e medir se funcionou. Só produto e categoria: nenhum dado de cliente entra aqui.</p></div></div><div class="ar-abas" role="tablist" aria-label="Farmácia">${clientes.map(c => `<a class="btn" role="tab" href="#inteligencia/${esc(c.id)}" aria-pressed="${c.id === atual.id}">${esc(c.name)}</a>`).join("")}</div>
       <div class="in-passos" role="tablist" aria-label="Passo">${PASSOS.map(([id, n, nome, sub2]) => `<button type="button" class="btn" role="tab" data-passo="${id}" aria-pressed="${memo.passo === id}"><b>${n}</b> ${nome}<small>${sub2}</small></button>`).join("")}</div><div id="in-corpo"><p class="src">Carregando…</p></div>`;
     const alvo = view.querySelector("#in-corpo");
     const corpo = () => view.querySelector("#in-corpo") === alvo ? alvo : null;
-    const pinta = () => { const el = corpo(); if (!el || lojas == null) return; const a = lojas[atual.key] || null;
-      el.innerHTML = memo.passo === "decidir" ? decidir(atual, a) : memo.passo === "criar" ? criar(atual, a, Hh) : memo.passo === "medir" ? medir(atual, a, Hh) : (diario ? fechamento(atual, diario) : a ? pagina(atual, a, Hh, { semTopo: true }) : semAnalise(atual)); };
+    const legado = a => histErro ? `<p class="notice info">${esc(histErro)}</p>` : a ? pagina(atual, a, Hh, { semTopo: true }) : semAnalise(atual);
+    const filtro = memo.filtros.get(atual.key) || { tipo: "semana", dia: "" };
+    memo.filtros.set(atual.key, filtro);
+    const carregaPeriodo = el => {
+      const alvo = el.querySelector("[data-resultados]");
+      if (!alvo || !filtro.dia) return;
+      const tipo = filtro.tipo, dia = filtro.dia, chave = tipo + ":" + dia;
+      alvo.dataset.pedido = chave;
+      alvo.innerHTML = '<p class="src">Carregando fechamentos…</p>';
+      painel.periodo(atual.key, tipo, dia).then(r => {
+        if (corpo() && el.contains(alvo) && alvo.dataset.pedido === chave) alvo.innerHTML = fechamento(atual, r);
+      }).catch(() => {
+        if (corpo() && el.contains(alvo) && alvo.dataset.pedido === chave) alvo.innerHTML = '<p class="notice info">Não consegui carregar este período.</p>';
+      });
+    };
+    const pinta = () => {
+      const el = corpo();
+      if (!el) return;
+      const a = lojas && lojas[atual.key];
+      if (memo.passo !== "ver") {
+        if (!lojas) { el.innerHTML = '<p class="src">Carregando análise publicada…</p>'; return; }
+        const aviso = histErro ? `<p class="notice info">${esc(histErro)}</p>` : "";
+        el.innerHTML = aviso + (memo.passo === "decidir" ? decidir(atual, a) : memo.passo === "criar" ? criar(atual, a, Hh) : medir(atual, a, Hh));
+        if (memo.passo === "decidir" && filtro.tipo !== "historico" && fonte?.permitida && !fonte.falha) {
+          const dia = filtro.dia || fonte.dias[0] || fonte.atual;
+          if (dia) {
+            const aviso = document.createElement("p");
+            aviso.className = "notice info";
+            const primeiro = el.firstChild;
+            const tipo = filtro.tipo === "dia" ? "dia" : "semana";
+            painel.periodo(atual.key, tipo, dia).then(d => {
+              if (corpo() && memo.passo === "decidir" && el.firstChild === primeiro) { aviso.textContent = notaDecisao(d); el.prepend(aviso); }
+            }).catch(() => {});
+          }
+        }
+        return;
+      }
+      if (!fonte) { el.innerHTML = '<p class="src">Carregando fechamentos…</p>'; return; }
+      if (!filtro.dia) filtro.dia = (filtro.tipo === "semana" ? fonte.semanaCompleta : null) || fonte.dias[0] || fonte.atual || "";
+      const modos = [["dia", "Por dia"], ["semana", "Por semana"], ["historico", "Análise publicada (PDF)"]];
+      const calendario = filtro.tipo === "historico" || !fonte.atual ? "" : ` <label class="src">${filtro.tipo === "semana" ? "Escolha um dia da semana" : "Data"} <input type="date" data-data value="${esc(filtro.dia)}" max="${esc(fonte.atual)}"></label>`;
+      el.innerHTML = `<div class="seg" role="group" aria-label="Período de vendas">${modos.map(([id, nome]) => `<button type="button" data-periodo="${id}" aria-pressed="${id === filtro.tipo}">${nome}</button>`).join("")}</div>${calendario}<div aria-live="polite" data-resultados></div>`;
+      if (filtro.tipo === "historico") {
+        el.querySelector("[data-resultados]").innerHTML = !lojas ? '<p class="src">Carregando análise publicada…</p>' : legado(a);
+      } else if (fonte.falha || !fonte.permitida) {
+        el.querySelector("[data-resultados]").innerHTML = '<p class="notice info">Fechamentos do Extra Farma indisponíveis para esta loja agora. Consulte a análise publicada, se houver.</p>';
+      } else {
+        carregaPeriodo(el);
+      }
+    };
     view.querySelectorAll("[data-passo]").forEach(b => { b.onclick = () => { memo.passo = b.dataset.passo; view.querySelectorAll("[data-passo]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); pinta(); }; });
-    view.onclick = e => { const g = e.target.closest && e.target.closest("[data-go]"); if (g && Hh.go) Hh.go(g.dataset.go, g.dataset.ideias ? atual.key : undefined, !!g.dataset.ideias); };
-    Promise.allSettled([carregar(), root.N7PainelVendas?.detalhe(atual.key)]).then(([hist, rec]) => {
-      lojas = hist.status === "fulfilled" ? hist.value : {};
-      diario = rec.status === "fulfilled" ? rec.value : null;
-      if (hist.status === "rejected" && !diario) { const el = corpo(); if (el) el.innerHTML = `<p class="notice">${esc(hist.reason.message)}</p>`; }
-      else pinta();
+    view.onclick = e => {
+      const b = e.target.closest && e.target.closest("[data-periodo]");
+      if (b) { filtro.tipo = b.dataset.periodo; pinta(); corpo()?.querySelector('[data-periodo="' + filtro.tipo + '"]')?.focus(); return; }
+      const g = e.target.closest && e.target.closest("[data-go]");
+      if (g && Hh.go) Hh.go(g.dataset.go, g.dataset.ideias ? atual.key : undefined, !!g.dataset.ideias);
+    };
+    alvo.onchange = e => {
+      if (!e.target.matches("[data-data]") || !e.target.value || !e.target.validity.valid || fonte.falha || !fonte.permitida) return;
+      filtro.dia = e.target.value;
+      carregaPeriodo(alvo);
+    };
+    carregar().then(r => { lojas = r; }, e => { lojas = {}; histErro = e.message; }).then(() => {
+      if (!fonte || memo.passo !== "ver" || filtro.tipo === "historico") pinta();
     });
+    Promise.resolve(painel?.periodos(atual.key)).then(r => {
+      fonte = r || {dias:[], falha:true};
+      if (memo.passo === "ver" || memo.passo === "decidir") pinta();
+    }, () => { fonte = {dias:[], falha:true}; if (memo.passo === "ver") pinta(); });
+
   }
 
   root.N7Inteligencia = { render, pagina, decidir, criar, medir, fechamento };
