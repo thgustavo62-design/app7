@@ -21,7 +21,7 @@ concurrency:
 jobs:
   fechamento:
     if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch' || vars.VENDAS_CLOUD_ATIVO == 'true')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     environment: vendas-cloud
     steps:
@@ -32,9 +32,10 @@ jobs:
         with:
           node-version: "24"
       - run: npm install --no-save --ignore-scripts --package-lock=false --no-audit --no-fund playwright@1.60.0
-      - run: npx playwright install --with-deps chromium
+      - run: google-chrome --version
       - name: Conciliar, enviar e verificar o fechamento
         env:
+          PLAYWRIGHT_BROWSER_CHANNEL: chrome
           APP7_URL: https://app7-eight.vercel.app
           EXTRA_FARMA_LOGIN: ${{ secrets.EXTRA_FARMA_LOGIN }}
           EXTRA_FARMA_SENHA: ${{ secrets.EXTRA_FARMA_SENHA }}
