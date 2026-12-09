@@ -269,6 +269,7 @@
       <a class="nav-item" href="#painel">${ico("home")}<span>Painel</span></a>
       ${ACCESS.cerebro() ? `<a class="nav-item" href="#cerebro">${ico("target")}<span>Central de Inteligência</span></a>${subLinks("cerebro")}` : ""}
       ${ACCESS.insights() ? `<a class="nav-item" href="#insights">${ico("chart")}<span>Insights</span></a>` : ""}
+      ${IS_ADMIN ? `<a class="nav-item" href="/coleta-vendas.html">${ico("chart")}<span>Coleta de vendas</span></a>` : ""}
       ${ACCESS.semana() ? `<a class="nav-item" href="#semana">${ico("file")}<span>Semana</span></a>${subLinks("semana")}` : ""}
       ${ACCESS.relatorios() ? `<a class="nav-item" href="#relatorios">${ico("list")}<span>Relatórios</span></a>` : ""}
       ${ACCESS.promocoes() ? `<a class="nav-item" href="#promocoes">${ico("tag")}<span>Promoções</span></a>${subLinks("promocoes")}` : ""}
