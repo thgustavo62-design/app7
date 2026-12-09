@@ -56,7 +56,7 @@ const extrairVendas = async({id,day})=>{
         const p=pag();
         if(!p||p.num!==1||p.last<1||p.last>120||p.count>6000)throw new Error('Não foi possível confirmar a extensão do relatório.');
         const cats=new Map(), items=new Map(), coupons=new Set(), br=day.split('-').reverse().join('/');
-        let sum=0, units=0, lines=0;
+        let sum=0, units=0, lines=0, observadas=0;
         const add=(map,key,info,q,v)=>{const x=map.get(key)||{...info,unidades:0,centavos:0};x.unidades+=q;x.centavos+=v;map.set(key,x);};
         for(let page=1;page<=p.last;page++){
           if(page>1){
@@ -80,8 +80,12 @@ const extrairVendas = async({id,day})=>{
           for(const tr of rows){
             const [date,cup,product,cat,q,v]=idx.map(j=>tr.cells[j]?.innerText.trim()||'');
             const receipt=cup.split('\n')[0], [codigo,...desc]=product.split('\n').map(s=>s.trim()).filter(Boolean);
-            if(date!==br||!new RegExp('^'+id+'-\\d+$').test(receipt)||!/^\d{1,24}$/.test(codigo||''))
+            if(date!==br||!new RegExp('^'+id+'-\\d+$').test(receipt))
               throw new Error('Uma linha não pertence à loja ou à data confirmada.');
+            observadas++;
+            // Um cupom ativo pode mostrar um item com selo Cancelado. O rodapé não soma esse item.
+            if ([...tr.cells[idx[1]].querySelectorAll('p.text-destructive')].some(e => /^cancelad[oa]$/i.test(e.textContent.trim()))) continue;
+            if (!/^\d{1,24}$/.test(codigo||'')) throw new Error('Uma linha não pertence à loja ou à data confirmada.');
             const nome=desc.join(' ').trim(), categoria=cat.replace(/\s+/g,' ').slice(0,180)||'Sem categoria';
             if(!nome||nome.length>180)throw new Error('Produto sem descrição válida.');
             const tipo=/^taxa de entrega\b/i.test(nome)?'taxa':/^diversos(?:\s+\d+)?$/i.test(nome)?'avulso':'produto';
@@ -91,7 +95,7 @@ const extrairVendas = async({id,day})=>{
             add(cats,categoria,{nome:categoria},quantity,cents);add(items,codigo,{codigo,nome,tipo},quantity,cents);
           }
         }
-        if(lines!==p.count||sum!==totalCentavos||units!==unidades||coupons.size!==compras)
+        if(observadas!==p.count||sum!==totalCentavos||units!==unidades||coupons.size!==compras)
           throw new Error('Totais das páginas não conferem com o rodapé. Nada enviado.');
         return {loja:store().value,de:from().value,ate:to().value,status:status().value,totalCentavos,compras,unidades,linhas:lines,categorias:[...cats.values()],produtos:[...items.values()]};
       }
