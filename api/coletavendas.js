@@ -1,0 +1,43 @@
+const S=require('../lib/coleta-vendas');
+const { handle,send,readJson,query }=require('../lib/http');
+const { authUser }=require('../lib/guard');
+
+function handler({ backend=S.backend, auth=authUser, token=()=>process.env.VENDAS_COLETOR_TOKEN, now=()=>new Date(), hook=()=>S.urlHook(process.env.VENDAS_VERCEL_DEPLOY_HOOK,process.env.VENDAS_VERCEL_PROJECT_ID), request=fetch }={}){
+  return handle(async(req,res)=>{
+    if(req.method==='POST'){
+      if(!S.autorizado(req.headers.authorization,token())) return send(res,401,{error:'Chave do coletor inválida ou não configurada.'});
+      const q=query(req);
+      if(q.acao==='redeploy'){
+        if(!S.dataValida(q.dia)||!S.ehFechamento(q.dia,now()))return send(res,400,{error:'Informe um dia cujo fechamento já passou das 22h.'});
+        const target=hook();
+        if(!target)return send(res,503,{error:'Redeploy do App7 ainda não configurado.'});
+        const b=backend(), reserva=await b.reservarDeploy(q.dia);
+        if(reserva==='incompleto')return send(res,409,{error:'As duas lojas precisam ter fechamento gravado.'});
+        if(reserva==='existente')return send(res,200,{ok:true,novo:false,dia:q.dia});
+        let accepted=false;
+        try{const r=await request(target,{method:'POST',redirect:'error',signal:AbortSignal.timeout(12000)});accepted=r.ok;}catch{/* não repete um disparo de resultado desconhecido */}
+        await b.registrarDeploy(q.dia,accepted?'solicitado':'indefinido');
+        return send(res,accepted?202:502,accepted?{ok:true,novo:true,dia:q.dia}:{error:'Redeploy não confirmado. Consulte o painel da Vercel antes de repetir.'});
+      }
+      if(q.acao)return send(res,400,{error:'Ação desconhecida.'});
+      if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return send(res,415,{error:'Use application/json.'});
+      if(Number(req.headers['content-length'])>1200000) return send(res,413,{error:'Pedido grande demais.'});
+      const snapshot=S.validar(await readJson(req,1200000),now());
+      if(!snapshot) return send(res,400,{error:'Envie somente loja, dia e totais validados.'});
+      const gravado=await backend().salvar(snapshot);
+      return send(res,200,{ok:true,gravado,loja:snapshot.loja,dia:snapshot.dia});
+    }
+    if(req.method!=='GET') return send(res,405,{error:'Método não permitido.'},{Allow:'GET, POST'});
+    const u=await auth(req);
+    if(!u) return send(res,401,{error:'Entre no App7.'});
+    const permitidas=S.lojasPermitidas(u);
+    if(!permitidas.length)return send(res,403,{error:'Nenhuma loja autorizada neste perfil.'});
+    const q=query(req);
+    if((q.loja||q.dia)&&(!['3','4'].includes(q.loja)||!S.dataValida(q.dia)))return send(res,400,{error:'Loja ou dia inválido.'});
+    if(q.loja&&!permitidas.includes(Number(q.loja)))return send(res,403,{error:'Loja não autorizada neste perfil.'});
+    const dados=(await backend().listar({loja:Number(q.loja),dia:q.dia})).filter(x=>permitidas.includes(x.loja));
+    return send(res,200,{lojas:Object.fromEntries(permitidas.map(id=>[id,S.LOJAS[id]])),hoje:S.dataLocal(now()),dados});
+  });
+}
+module.exports=handler();
+module.exports.handler=handler;

@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "App7 · Coleta de vendas",
+  "version": "0.1.0",
+  "description": "Envia somente totais de vendas das duas lojas ao App7.",
+  "permissions": ["alarms", "storage", "scripting"],
+  "host_permissions": ["https://extra-farma-saas.vercel.app/*", "https://app7-eight.vercel.app/*"],
+  "background": { "service_worker": "worker.js" },
+  "action": { "default_title": "Configurar coleta App7" },
+  "options_page": "options.html"
+}
