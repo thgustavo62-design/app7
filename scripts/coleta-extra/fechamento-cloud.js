@@ -1,6 +1,7 @@
 'use strict';
 const C=require('./extension/core');
 const extraRead=require('./extension/source-dom');
+const {lerRotor,enviarRotor}=require('./rotor-cloud');
 const START='https://extra-farma-saas.vercel.app/vendas';
 const EXTRA_ORIGIN=new URL(START).origin;
 const APP_ORIGIN='https://app7-eight.vercel.app';
@@ -38,18 +39,23 @@ async function enviar({base,token,dia,snapshots,redeploy,request=fetch}){
     if(j.ok!==true||j.loja!==s.loja||j.dia!==dia||typeof j.gravado!=='boolean')throw new Error('Confirmação inválida do App7.');
   }
   if(!redeploy)return {enviado:true,redeploy:false};
+  return {enviado:true,redeploy:await pedirRedeploy({base,token,dia,request})};
+}
+async function pedirRedeploy({base,token,dia,request=fetch}){
+  if(!keyOk(token))throw new Error('Falta chave válida do App7.');
   const params=new URLSearchParams({acao:'redeploy',dia});
-  const r=await request(u+'?'+params,{...opts,body:'{}',signal:AbortSignal.timeout(30000)});
+  const opts={method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:'Bearer '+token}};
+  const r=await request(endpoint(base)+'?'+params,{...opts,body:'{}',signal:AbortSignal.timeout(30000)});
   if(!r.ok)throw new Error('Dados gravados. Redeploy não confirmado (HTTP '+r.status+').');
   const j=await r.json();
   if(j.ok!==true||j.dia!==dia||typeof j.novo!=='boolean')throw new Error('Dados gravados. O App7 não confirmou a solicitação de redeploy.');
-  return {enviado:true,redeploy:j.novo?'solicitado':'já registrado'};
+  return j.novo?'solicitado':'já registrado';
 }
-async function ler({dias,login,senha,chromium}){
+async function ler({dias,login,senha,chromium,comRotor}){
   if(!login||!senha)throw new Error('Falta a conta de leitura para o Extra Farma.');
   const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_BROWSER_CHANNEL==='chrome'?{channel:'chrome'}:{})});
   try{
-    const ctx=await browser.newContext({locale:'pt-BR',timezoneId:'America/Sao_Paulo',acceptDownloads:false});
+    const ctx=await browser.newContext({locale:'pt-BR',timezoneId:'America/Sao_Paulo',acceptDownloads:comRotor});
     const page=await ctx.newPage();
     await page.goto(START,{waitUntil:'domcontentloaded',timeout:40000});
     if(new URL(page.url()).origin!==EXTRA_ORIGIN)throw new Error('Login redirecionado para fora do Extra Farma.');
@@ -103,20 +109,46 @@ async function ler({dias,login,senha,chromium}){
     }
       result.push({dia,snapshots:atual});
     }
-    return result;
+    let rotor = null;
+    if(comRotor){
+      try { rotor = await lerRotor(page,dias[0]); }
+      catch { console.error('Catálogo: exportação ou contagem não confirmada; mantém o último estoque.'); }
+      if(rotor)console.log('Catálogo conciliado nas duas lojas.');
+    }
+    return {result,rotor};
   }finally{await browser.close();}
+}
+async function publicar({result,rotor,comRotor,base,token,redeploy,request=fetch}){
+  for(const {dia,snapshots} of result){
+    await enviar({base,token,dia,snapshots,redeploy:false,request});
+    console.log('App7 confirmou as vendas das duas lojas em '+dia+'.');
+    if(comRotor&&!rotor)throw new Error('As vendas foram recebidas; estoque não atualizado. Redeploy não solicitado.');
+    if(rotor){
+      try { await enviarRotor({token,snapshot:rotor,request}); }
+      catch { throw new Error('As vendas foram recebidas; o App7 não confirmou o estoque. Redeploy não solicitado.'); }
+      console.log('App7 confirmou o estoque das duas lojas em '+dia+'.');
+      if(redeploy){
+        const res=await pedirRedeploy({base,token,dia,request});
+        console.log('Redeploy: '+res+'.');
+      }
+    }
+  }
 }
 async function main(){
   // Às 22h, publicação do dia corrente. Um backfill não dispara redeploy por padrão.
   const asked=process.env.FECHAMENTO_DIA||'', dias=diasDaExecucao(Date.now(),asked), preview=process.env.FECHAMENTO_SOMENTE_LEITURA==='true';
   const token=process.env.VENDAS_COLETOR_TOKEN, base=process.env.APP7_URL||APP_ORIGIN;
   if(!preview){endpoint(base);if(!keyOk(token))throw new Error('Configure a chave dedicada do App7 antes da coleta.');}
-  const resultados=await ler({dias,login:process.env.EXTRA_FARMA_LOGIN,senha:process.env.EXTRA_FARMA_SENHA,chromium:require('playwright').chromium});
-  if(preview){console.log('Leitura verificada nas duas lojas em '+dias.join(', ')+'; nenhum envio.');return;}
-  for(const {dia,snapshots} of resultados){
-    const r=await enviar({base,token,dia,snapshots,redeploy:!asked&&process.env.APP7_REDEPLOY==='true'});
-    console.log('App7 confirmou as duas lojas em '+dia+'. Redeploy: '+(r.redeploy||'não solicitado')+'.');
+  const comRotor=!asked;
+  const {result,rotor}=await ler({dias,login:process.env.EXTRA_FARMA_LOGIN,senha:process.env.EXTRA_FARMA_SENHA,chromium:require('playwright').chromium,comRotor});
+  if(preview){
+    if(comRotor&&!rotor)throw new Error('Leitura das vendas conferida; leitura do Catálogo não confirmada. Nenhum envio.');
+    console.log('Leitura verificada nas duas lojas em '+dias.join(', ')+(rotor?' com estoque do Catálogo':'')+'; nenhum envio.');
+    return;
   }
+  await publicar({result,rotor,comRotor,base,token,redeploy:comRotor&&process.env.APP7_REDEPLOY==='true'});
 }
-if(require.main===module)main().catch(()=>{console.error('Falha no fechamento. Confira, no App7 ou na Vercel, se o dia foi recebido antes de repetir. Nenhum dado de venda é impresso no log.');process.exitCode=1;});
-module.exports={endpoint,diaDaExecucao,diasDaExecucao,enviar};
+if(require.main===module)main().catch(err=>{
+  if(/^As vendas foram recebidas;|^Leitura das vendas conferida;/.test(err?.message||''))console.error(err.message);
+  console.error('Falha no fechamento. Confira, no App7 ou na Vercel, se o dia foi recebido antes de repetir. Nenhum dado de venda é impresso no log.');process.exitCode=1;});
+module.exports={endpoint,diaDaExecucao,diasDaExecucao,enviar,publicar};
