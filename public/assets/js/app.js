@@ -174,11 +174,11 @@
   const ROUTES = {
     painel: { title: "Painel", render: renderPainel },
     insights: { title: "Insights", render: renderInsights },
-    semana: { title: "Semana", render: (v, sub) => window.N7Semana.render(v, { ico, banner, kpi, delta, toast, clients: () => CLIENTS }, sub) },
+    semana: { title: "Semana", render: (v, sub) => window.N7Semana.render(v, { ico, banner, kpi, delta, toast, clients: () => CLIENTS, readWeeks: allWeeks }, sub) },
     comercial: { title: "Comercial", render: (v, sub) => window.N7ComercialUI.render(v, sub, { criarCliente: criarClienteApi, ico, banner, kpi, toast, clients: () => CLIENTS, team: () => REG.team || [], canWrite: CAN_WRITE, saude: c => (has(c, "redes") && posts().some(p => p.b === c.key) ? health(c, posts()).score : null) }) },
     autoridade: { title: "Autoridade", render: (v, sub) => window.N7Autoridade.render(v, { ico, banner, kpi, delta, toast, clients: () => CLIENTS }, sub) },
     promocoes: { title: "Central de Promoções", render: (v, sub) => window.N7Promocoes.render(v, { ico, banner, kpi, delta, toast, clients: () => CLIENTS }, sub) },
-    relatorios: { title: "Relatórios", render: v => window.N7Relatorios.render(v, { ico, banner, kpi, delta, toast, clients: () => CLIENTS, posts }) },
+    relatorios: { title: "Relatórios", render: v => window.N7Relatorios.render(v, { ico, banner, kpi, delta, toast, clients: () => CLIENTS, posts, readWeeks: allWeeks }) },
     inteligencia: { title: "Inteligência de vendas", render: (v, sub) => window.N7Inteligencia.render(v, { clients: () => CLIENTS.filter(c => has(c, "promocoes")), ideas: () => F.getIdeas(), custom: () => F.getCustom(), go: (route, brand, ideas) => brainHelpers().go(route, brand, ideas) }, sub) },
     cerebro: { title: "Central de Inteligência", render: (v, sub) => window.N7Cerebro.render(v, sub, brainHelpers()) },
     calendario: { title: "Calendário Kanban", render: renderKanban },
@@ -293,7 +293,9 @@
     tb.innerHTML = items.slice(0, 4).map(([id, ic, name]) => `<a class="tab" href="#${id}"${active === id ? ' aria-current="page"' : ""}>${ico(ic)}<span>${name}</span></a>`).join("") +
       `<button type="button" class="tab" data-more aria-label="Abrir o menu completo">${ico("list")}<span>Mais</span></button>`;
   }
+  let routeVersion = 0;
   function route() {
+    const version = ++routeVersion;
     const [id, sub] = (location.hash || "#painel").slice(1).split("/");
     const r = allowedRoute(id) ? id : "painel";
     navAt = { id: r, sub: sub || "" };
@@ -310,8 +312,27 @@
     if (ACCESS.cerebro() && CLIENTS.some(c => has(c, "promocoes")) && window.N7VendasBrain) window.N7VendasBrain.ensure(() => { if (current === "cerebro" || current === "painel") route(); });
     if (ACCESS.cerebro() && window.N7CriacaoBrain) window.N7CriacaoBrain.ensure(CLIENTS.filter(c => has(c, "redes") || has(c, "criativos")).map(c => c.key), () => { if (current === "cerebro" || current === "painel") route(); });
     ROUTES[r].render(view, sub);
-    if (COLETA && window.N7PainelVendas && (r === "painel" || CLIENTS.some(c => c.id === r && ["M","F"].includes(c.key)))) {
-      window.N7PainelVendas.ensure(() => { if (current === r) route(); });
+    const farm = CLIENTS.find(c => c.id === r && ["M","F"].includes(c.key));
+    const sales = window.N7PainelVendas;
+    if (COLETA && sales && (["painel", "semana", "relatorios", "insights", "cerebro"].includes(r) || farm)) {
+      const hash = location.hash;
+      const snapshot = () => JSON.stringify([allWeeks(), ...(farm ? [sales.latest(farm.key)] : [])]);
+      const before = snapshot();
+      sales.ensure()?.then(() => {
+        if (version !== routeVersion || location.hash !== hash || (r === "semana" && sub !== "analise") || snapshot() === before) return;
+        const y = scrollY, obs = r === "relatorios" && $("#rel-obs", view);
+        const editing = obs && document.activeElement === obs;
+        route();
+        if (editing) {
+          const next = $("#rel-obs", view);
+          if (next) {
+            next.value = obs.value;
+            next.focus({ preventScroll: true });
+            next.setSelectionRange(obs.selectionStart, obs.selectionEnd, obs.selectionDirection);
+          }
+        }
+        scrollTo(0, y);
+      });
     }
     scrollTo(0, 0);
     current = r;
@@ -563,13 +584,16 @@
     const sum = (m, i) => keys.reduce((a, b) => a + (W[b][m][i] ?? 0), 0);
     const ser = m => keys.map(b => ({ name: CL[b].name, short: CL[b].short, color: CL[b].color, values: W[b][m] }));
     const ratio = b => W[b].igViews.map((v2, i) => v2 ? +(W[b].igInt[i] / v2 * 1000).toFixed(2) : null);
+    const last = lastClosedIso();
+    const collected = allWeeks().filter(r => r.marca === f && r.tipo === "semana" && r.coletaExtra && r.inicio > "2026-11-02" && r.inicio <= last)
+      .sort((a, b) => b.inicio.localeCompare(a.inicio))[0];
     v.innerHTML = `
-      <div class="page-head"><div><div class="eyebrow">Farmácias · Baixo Guandu-ES · 14/08 a 14/11/2026</div><h1>Insights</h1>
+      <div class="page-head"><div><div class="eyebrow">Farmácias · Baixo Guandu-ES · histórico de 14/08 a 14/11/2026</div><h1>Insights</h1>
         <p>Vendas vêm dos PDFs do sistema das lojas; redes, dos relatórios semanais e da Meta Business Suite. Visualizações, cliques e visitas não são vendas atribuídas. Campo em branco é falta de dado, não zero.</p></div>
         <div class="seg" id="ins-f" role="group" aria-label="Empresa">${[["M", "Minas Farma"], ["F", "Farma e Farma"]].map(([k2, n]) => `<button type="button" data-v="${k2}" aria-pressed="${f === k2}">${n}</button>`).join("")}</div></div>
       <div class="kpis">
-        ${kpi("Vendas líquidas 02–08/11", brl(sum("sales", L)), f === "M" ? delta(18.4) + " ter–dom" : f === "F" ? delta(5.5) + " ter–dom" : delta(14.1) + " ter–dom", "money", "green")}
-        ${kpi("Compras", int(sum("orders", L)), `ticket ${brl(sum("sales", L) / sum("orders", L))}`, "cart")}
+        ${collected ? kpi("Vendas líquidas " + periodTxt(collected.inicio), brl(collected.vendas), "Semana fechada · Extra Farma", "money", "green") : kpi("Vendas líquidas 02–08/11", brl(sum("sales", L)), f === "M" ? delta(18.4) + " ter–dom" : f === "F" ? delta(5.5) + " ter–dom" : delta(14.1) + " ter–dom", "money", "green")}
+        ${collected ? kpi("Compras " + periodTxt(collected.inicio), int(collected.compras), collected.compras > 0 ? `ticket ${brl(collected.vendas / collected.compras)}` : "ticket sem dado", "cart") : kpi("Compras", int(sum("orders", L)), `ticket ${brl(sum("sales", L) / sum("orders", L))}`, "cart")}
         ${kpi("Instagram · visualizações", int(sum("igViews", L)), `${delta(pct(sum("igViews", 1), sum("igViews", L)))} vs janela anterior`, "ig", "red")}
         ${kpi("Instagram · interações", int(sum("igInt", L)), `${delta(pct(sum("igInt", 1), sum("igInt", L)))} · ${(sum("igInt", L) / sum("igViews", L) * 1000).toFixed(2).replace(".", ",")} por mil views`, "eye", sum("igInt", L) >= sum("igInt", 1) ? "green" : "red")}
       </div>
