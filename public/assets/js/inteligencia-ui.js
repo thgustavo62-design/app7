@@ -175,7 +175,6 @@
       <div class="in-passos" role="tablist" aria-label="Passo">${PASSOS.map(([id, n, nome, sub2]) => `<button type="button" class="btn" role="tab" data-passo="${id}" aria-pressed="${memo.passo === id}"><b>${n}</b> ${nome}<small>${sub2}</small></button>`).join("")}</div><div id="in-corpo"><p class="src">Carregando…</p></div>`;
     const alvo = view.querySelector("#in-corpo");
     const corpo = () => view.querySelector("#in-corpo") === alvo ? alvo : null;
-    const legado = a => histErro ? `<p class="notice info">${esc(histErro)}</p>` : a ? pagina(atual, a, Hh, { semTopo: true }) : semAnalise(atual);
     const filtro = memo.filtros.get(atual.key) || { tipo: "semana", dia: "" };
     memo.filtros.set(atual.key, filtro);
     const carregaPeriodo = el => {
@@ -195,10 +194,10 @@
       if (!el) return;
       const a = lojas && lojas[atual.key];
       if (memo.passo !== "ver") {
-        if (!lojas) { el.innerHTML = '<p class="src">Carregando análise publicada…</p>'; return; }
+        if (!lojas) { el.innerHTML = '<p class="src">Carregando plano de marketing…</p>'; return; }
         const aviso = histErro ? `<p class="notice info">${esc(histErro)}</p>` : "";
         el.innerHTML = aviso + (memo.passo === "decidir" ? decidir(atual, a) : memo.passo === "criar" ? criar(atual, a, Hh) : medir(atual, a, Hh));
-        if (memo.passo === "decidir" && filtro.tipo !== "historico" && fonte?.permitida && !fonte.falha) {
+        if (memo.passo === "decidir" && fonte?.permitida && !fonte.falha) {
           const dia = filtro.dia || fonte.dias[0] || fonte.atual;
           if (dia) {
             const aviso = document.createElement("p");
@@ -214,13 +213,11 @@
       }
       if (!fonte) { el.innerHTML = '<p class="src">Carregando fechamentos…</p>'; return; }
       if (!filtro.dia) filtro.dia = (filtro.tipo === "semana" ? fonte.semanaCompleta : null) || fonte.dias[0] || fonte.atual || "";
-      const modos = [["dia", "Por dia"], ["semana", "Por semana"], ["historico", "Análise publicada (PDF)"]];
-      const calendario = filtro.tipo === "historico" || !fonte.atual ? "" : ` <label class="src">${filtro.tipo === "semana" ? "Escolha um dia da semana" : "Data"} <input type="date" data-data value="${esc(filtro.dia)}" max="${esc(fonte.atual)}"></label>`;
+      const modos = [["dia", "Por dia"], ["semana", "Por semana"]];
+      const calendario = !fonte.atual ? "" : ` <label class="src">${filtro.tipo === "semana" ? "Escolha um dia da semana" : "Data"} <input type="date" data-data value="${esc(filtro.dia)}" max="${esc(fonte.atual)}"></label>`;
       el.innerHTML = `<div class="seg" role="group" aria-label="Período de vendas">${modos.map(([id, nome]) => `<button type="button" data-periodo="${id}" aria-pressed="${id === filtro.tipo}">${nome}</button>`).join("")}</div>${calendario}<div aria-live="polite" data-resultados></div>`;
-      if (filtro.tipo === "historico") {
-        el.querySelector("[data-resultados]").innerHTML = !lojas ? '<p class="src">Carregando análise publicada…</p>' : legado(a);
-      } else if (fonte.falha || !fonte.permitida) {
-        el.querySelector("[data-resultados]").innerHTML = '<p class="notice info">Fechamentos do Extra Farma indisponíveis para esta loja agora. Consulte a análise publicada, se houver.</p>';
+      if (fonte.falha || !fonte.permitida) {
+        el.querySelector("[data-resultados]").innerHTML = '<p class="notice info">Fechamentos do Extra Farma indisponíveis para esta loja agora.</p>';
       } else {
         carregaPeriodo(el);
       }
@@ -238,7 +235,7 @@
       carregaPeriodo(alvo);
     };
     carregar().then(r => { lojas = r; }, e => { lojas = {}; histErro = e.message; }).then(() => {
-      if (!fonte || memo.passo !== "ver" || filtro.tipo === "historico") pinta();
+      if (!fonte || memo.passo !== "ver") pinta();
     });
     Promise.resolve(painel?.periodos(atual.key)).then(r => {
       fonte = r || {dias:[], falha:true};
