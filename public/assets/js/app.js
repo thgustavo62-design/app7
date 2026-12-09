@@ -269,7 +269,7 @@
       <a class="nav-item" href="#painel">${ico("home")}<span>Painel</span></a>
       ${ACCESS.cerebro() ? `<a class="nav-item" href="#cerebro">${ico("target")}<span>Central de Inteligência</span></a>${subLinks("cerebro")}` : ""}
       ${ACCESS.insights() ? `<a class="nav-item" href="#insights">${ico("chart")}<span>Insights</span></a>` : ""}
-      ${IS_ADMIN ? `<a class="nav-item" href="/coleta-vendas.html">${ico("chart")}<span>Coleta de vendas</span></a>` : ""}
+      ${COLETA ? `<a class="nav-item" href="/coleta-vendas.html">${ico("chart")}<span>Gestão de Vendas</span></a>` : ""}
       ${ACCESS.semana() ? `<a class="nav-item" href="#semana">${ico("file")}<span>Semana</span></a>${subLinks("semana")}` : ""}
       ${ACCESS.relatorios() ? `<a class="nav-item" href="#relatorios">${ico("list")}<span>Relatórios</span></a>` : ""}
       ${ACCESS.promocoes() ? `<a class="nav-item" href="#promocoes">${ico("tag")}<span>Promoções</span></a>${subLinks("promocoes")}` : ""}
@@ -309,6 +309,11 @@
     if (ACCESS.cerebro() && CLIENTS.some(c => has(c, "promocoes")) && window.N7VendasBrain) window.N7VendasBrain.ensure(() => { if (current === "cerebro" || current === "painel") route(); });
     if (ACCESS.cerebro() && window.N7CriacaoBrain) window.N7CriacaoBrain.ensure(CLIENTS.filter(c => has(c, "redes") || has(c, "criativos")).map(c => c.key), () => { if (current === "cerebro" || current === "painel") route(); });
     ROUTES[r].render(view, sub);
+    if (COLETA && window.N7PainelVendas && ["painel", "insights", "inteligencia"].includes(r)) {
+      const loja = r === "insights" ? (prefs.ins === "F" ? 4 : 3) : null;
+      window.N7PainelVendas.mount(view, loja);
+    }
+  const COLETA = ["M","F"].some(k => Array.isArray(ME.empresas) && ME.empresas.includes(k)) || (IS_ADMIN && !(ME.empresas || []).length);
     scrollTo(0, 0);
     current = r;
   }

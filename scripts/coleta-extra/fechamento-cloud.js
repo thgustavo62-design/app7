@@ -1,0 +1,78 @@
+'use strict';
+const C=require('./extension/core');
+const extraRead=require('./extension/source-dom');
+const START='https://extra-farma-saas.vercel.app/vendas';
+const EXTRA_ORIGIN=new URL(START).origin;
+const APP_ORIGIN='https://app7-eight.vercel.app';
+const keyOk=s=>/^[A-Za-z0-9_-]{43,128}$/.test(s||'');
+const fallback=()=>{throw new Error('APP7_URL não corresponde ao domínio confirmado do App7.');};
+function endpoint(base=APP_ORIGIN){
+  try{const u=new URL(base);if(u.origin===APP_ORIGIN&&u.pathname==='/'&&!u.search&&!u.hash&&!u.username&&!u.password)return u.origin+'/api/coletavendas';}catch{}
+  return fallback();
+}
+function diaDaExecucao(now,asked){
+  const got=C.diaAgendado(now);
+  if(!asked)return got;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(asked)||!Number.isFinite(Date.parse(asked))||
+    new Date(asked).toISOString().slice(0,10)!==asked||asked>got)throw new Error('Escolha um dia com fechamento concluído às 22h.');
+  return asked;
+}
+async function enviar({base,token,dia,snapshots,redeploy,request=fetch}){
+  const u=endpoint(base);
+  if(!keyOk(token)||snapshots.length!==2||snapshots[0].loja!==3||snapshots[1].loja!==4||
+      snapshots.some(s=>s.dia!==dia))throw new Error('Falta chave válida ou fechamento completo das duas lojas.');
+  const opts={method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:'Bearer '+token}};
+  for(const s of snapshots){
+    const r=await request(u,{...opts,body:JSON.stringify(s),signal:AbortSignal.timeout(25000)});
+    if(!r.ok)throw new Error('O App7 não confirmou a loja '+s.loja+' (HTTP '+r.status+').');
+    const j=await r.json();
+    if(j.ok!==true||j.loja!==s.loja||j.dia!==dia||typeof j.gravado!=='boolean')throw new Error('Confirmação inválida do App7.');
+  }
+  if(!redeploy)return {enviado:true,redeploy:false};
+  const params=new URLSearchParams({acao:'redeploy',dia});
+  const r=await request(u+'?'+params,{...opts,body:'{}',signal:AbortSignal.timeout(30000)});
+  if(!r.ok)throw new Error('Dados gravados. Redeploy não confirmado (HTTP '+r.status+').');
+  const j=await r.json();
+  if(j.ok!==true||j.dia!==dia||typeof j.novo!=='boolean')throw new Error('Dados gravados. O App7 não confirmou a solicitação de redeploy.');
+  return {enviado:true,redeploy:j.novo?'solicitado':'já registrado'};
+}
+async function ler({dia,login,senha,chromium}){
+  if(!login||!senha)throw new Error('Falta a conta de leitura para o Extra Farma.');
+  const browser=await chromium.launch({headless:true});
+  try{
+    const ctx=await browser.newContext({locale:'pt-BR',timezoneId:'America/Sao_Paulo',acceptDownloads:false});
+    const page=await ctx.newPage();
+    await page.goto(START,{waitUntil:'domcontentloaded',timeout:40000});
+    if(new URL(page.url()).origin!==EXTRA_ORIGIN)throw new Error('Login redirecionado para fora do Extra Farma.');
+    const field=page.getByRole('textbox',{name:'Login — CPF, e-mail ou CNPJ',exact:true});
+    try{await field.waitFor({timeout:12000});}catch{}
+    if(await field.isVisible()){
+      await field.fill(login);
+      await page.locator('input[type=password]').fill(senha);
+      await page.getByRole('button',{name:'Entrar',exact:true}).click();
+    }
+    try{await page.getByRole('button',{name:'Sair',exact:true}).waitFor({timeout:22000});}
+    catch{throw new Error('Não foi possível confirmar login na origem; nada enviado.');}
+    const result=[];
+    for(const loja of [3,4]){
+      await page.goto(START,{waitUntil:'domcontentloaded',timeout:40000});
+      if(new URL(page.url()).origin!==EXTRA_ORIGIN)throw new Error('Origem de vendas inesperada.');
+      const m=await page.evaluate(extraRead,{id:String(loja),day:dia});
+      if(m?.erro||!m)throw new Error('Loja '+loja+': a leitura e a conciliação não fecharam.');
+      result.push(C.snapshot(loja,dia,m,Date.now()));
+    }
+    return result;
+  }finally{await browser.close();}
+}
+async function main(){
+  // Às 22h, publicação do dia corrente. Um backfill não dispara redeploy por padrão.
+  const asked=process.env.FECHAMENTO_DIA||'', dia=diaDaExecucao(Date.now(),asked), preview=process.env.FECHAMENTO_SOMENTE_LEITURA==='true';
+  const token=process.env.VENDAS_COLETOR_TOKEN, base=process.env.APP7_URL||APP_ORIGIN;
+  if(!preview){endpoint(base);if(!keyOk(token))throw new Error('Configure a chave dedicada do App7 antes da coleta.');}
+  const snapshots=await ler({dia,login:process.env.EXTRA_FARMA_LOGIN,senha:process.env.EXTRA_FARMA_SENHA,chromium:require('playwright').chromium});
+  if(preview){console.log('Leitura verificada nas duas lojas em '+dia+'; nenhum envio.');return;}
+  const r=await enviar({base,token,dia,snapshots,redeploy:!asked&&process.env.APP7_REDEPLOY==='true'});
+  console.log('App7 confirmou as duas lojas em '+dia+'. Redeploy: '+(r.redeploy||'não solicitado')+'.');
+}
+if(require.main===module)main().catch(()=>{console.error('Falha no fechamento. Confira, no App7 ou na Vercel, se o dia foi recebido antes de repetir. Nenhum dado de venda é impresso no log.');process.exitCode=1;});
+module.exports={endpoint,diaDaExecucao,enviar};

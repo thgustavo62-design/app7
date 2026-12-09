@@ -1,0 +1,45 @@
+name: Fechamento de vendas App7
+on:
+  schedule:
+    - cron: "0 1 * * *"
+    - cron: "20 1 * * *"
+  workflow_dispatch:
+    inputs:
+      dia:
+        description: "Dia anterior para backfill, AAAA-MM-DD. Vazio usa o último corte das 22h."
+        required: false
+        type: string
+      somente_leitura:
+        description: "Validar as duas lojas sem escrever ou fazer redeploy"
+        default: true
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: app7-fechamento-vendas
+  cancel-in-progress: false
+jobs:
+  fechamento:
+    if: vars.VENDAS_CLOUD_ATIVO == 'true' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: vendas-cloud
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm install --no-save --ignore-scripts --package-lock=false --no-audit --no-fund playwright@1.60.0
+      - run: npx playwright install --with-deps chromium
+      - name: Conciliar, enviar e verificar o fechamento
+        env:
+          APP7_URL: https://app7-eight.vercel.app
+          EXTRA_FARMA_LOGIN: ${{ secrets.EXTRA_FARMA_LOGIN }}
+          EXTRA_FARMA_SENHA: ${{ secrets.EXTRA_FARMA_SENHA }}
+          VENDAS_COLETOR_TOKEN: ${{ secrets.VENDAS_COLETOR_TOKEN }}
+          APP7_REDEPLOY: ${{ vars.APP7_REDEPLOY }}
+          FECHAMENTO_DIA: ${{ inputs.dia }}
+          FECHAMENTO_SOMENTE_LEITURA: ${{ inputs.somente_leitura }}
+        run: node scripts/coleta-extra/fechamento-cloud.js

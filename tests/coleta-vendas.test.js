@@ -48,3 +48,50 @@ test('recebimento e painel HTTP: autenticação, privacidade, reenvio e isolamen
  assert.deepEqual(report,[snap(4)]);
  assert.equal((await req('?loja=2&dia=2026-12-09')).status,400);
 });
+
+test('perfis da Minas e da Farma não cruzam lojas',async t=>{
+ const repo=new S.Mem();
+ await repo.salvar(snap(3));await repo.salvar(snap(4));
+ const srv=http.createServer(handler({backend:()=>repo,auth:async req=>({papel:'leitura',tipo:'cliente',empresas:[req.headers['x-test-brand']]}),token:()=>key,now:()=>now}));
+ await new Promise(r=>srv.listen(0,'127.0.0.1',r));t.after(()=>srv.close());
+ const base='http://127.0.0.1:'+srv.address().port;
+ for(const [brand,yes,no] of [['M',3,4],['F',4,3]]){
+  const get=p=>fetch(base+p,{headers:{'x-test-brand':brand}});
+  const j=await (await get('/api/coletavendas')).json();
+  assert.deepEqual(Object.keys(j.lojas),[String(yes)]);assert.equal(j.dados[0].loja,yes);
+  assert.equal((await get('/api/coletavendas?loja='+no+'&dia=2026-12-09')).status,403);
+ }
+ assert.equal(S.lojasPermitidas({papel:'admin',tipo:'equipe',empresas:['F']})[0],4);
+ assert.deepEqual(S.lojasPermitidas({papel:'admin',tipo:'cliente',empresas:[]}),[]);
+});
+
+test('redeploy só depois de 22h e após as duas lojas; uma solicitação por data',async t=>{
+ const repo=new S.Mem();let calls=0;
+ const target='https://api.vercel.com/v1/integrations/deploy/prj_Fixture/fake-123';
+ const srv=http.createServer(handler({backend:()=>repo,token:()=>key,now:()=>now,hook:()=>target,request:async(url,o)=>{calls++;assert.equal(url,target);assert.equal(o.headers,undefined);return {ok:true};}}));
+ await new Promise(r=>srv.listen(0,'127.0.0.1',r));t.after(()=>srv.close());
+ const invoke=(d='2026-12-09')=>fetch('http://127.0.0.1:'+srv.address().port+'/api/coletavendas?acao=redeploy&dia='+d,{method:'POST',headers:{authorization:'Bearer '+key}});
+ assert.equal((await invoke('2026-12-10')).status,400);
+ assert.equal((await invoke()).status,409);
+ await repo.salvar(snap(3));await repo.salvar(snap(4,'2026-12-10T00:59:59.000Z'));
+ assert.equal((await invoke()).status,409);
+ await repo.salvar(snap(4));
+ const r=await Promise.all([invoke(),invoke()]);
+ assert.deepEqual(r.map(r=>r.status).sort(),[200,202]);assert.equal(calls,1);
+ assert.equal(S.urlHook(target,'prj_Different'),null);
+ assert.equal(S.urlHook(target.replace('api.vercel.com','example.com'),'prj_Fixture'),null);
+ assert.equal(S.urlHook(target,'prj_Fixture'),target);
+});
+test('cloud runner só aciona redeploy após as confirmações das duas lojas',async()=>{
+ const cloud=require('../scripts/coleta-extra/fechamento-cloud');
+ const params={token:key,dia:'2026-12-09',snapshots:[snap(3),snap(4)],redeploy:true};
+ assert.equal(cloud.diaDaExecucao(+now),'2026-12-09');
+ assert.throws(()=>cloud.diaDaExecucao(+now,'2026-12-10'));
+ assert.throws(()=>cloud.endpoint('https://example.com'));
+ let calls=[];
+ const request=async (url,{body})=>{calls.push(url);if(calls.length===2)return new Response('erro',{status:503});const x=JSON.parse(body);return Response.json({ok:true,gravado:true,loja:x.loja,dia:x.dia});};
+ await assert.rejects(cloud.enviar({...params,request}),/loja 4/);assert.equal(calls.length,2);
+ calls=[];
+ const ok=await cloud.enviar({...params,request:async(url,{body})=>{calls.push(url);const s=JSON.parse(body);return Response.json(url.includes('redeploy')?{ok:true,novo:true,dia:params.dia}:{ok:true,gravado:true,loja:s.loja,dia:s.dia});}});
+ assert.equal(ok.redeploy,'solicitado');assert.equal(calls.length,3);
+});
