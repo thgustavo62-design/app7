@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   fechamento:
-    if: vars.VENDAS_CLOUD_ATIVO == 'true' && github.ref_name == github.event.repository.default_branch
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch' || vars.VENDAS_CLOUD_ATIVO == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     environment: vendas-cloud
