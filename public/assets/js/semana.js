@@ -27,6 +27,7 @@
   const keyOf = (tipo, inicio, marca) => `${tipo}|${inicio}|${marca}`;
 
   const weeks = () => S.get("weeks", []);
+  const readWeeks = () => H.readWeeks ? H.readWeeks() : weeks();
   const gens = () => S.get("weekGen", []);
   const stored = (tipo, inicio, marca) => weeks().find(r => r.tipo === tipo && r.inicio === inicio && r.marca === marca) || null;
   const storedGen = (tipo, inicio) => gens().find(r => r.tipo === tipo && r.inicio === inicio) || null;
@@ -213,7 +214,7 @@
       ${ads.map(c => `<tr><td>${esc(c.nome)}</td><td class="num">${val(c.row.ads.gasto, brl)}</td><td class="num">${val(c.row.ads.alcance, int)}</td><td class="num">${val(c.row.ads.impressoes, int)}</td><td class="num">${val(c.row.ads.resultados, int)}</td><td class="num">${val(c.d.adsCpm, brl)}</td><td class="num">${val(c.d.adsFreq, v => dec(v, 2))}</td><td class="num">${val(c.d.adsCusto, brl)}</td></tr>`).join("")}
       </tbody></table></div></div>` : "";
     /* evolução */
-    const evo = ph.some(c => A.series(weeks(), a.period.tipo, a.period.inicio, c.marca, r => r.vendas).filter(p => p.valor != null).length >= 2)
+    const evo = ph.some(c => A.series(readWeeks(), a.period.tipo, a.period.inicio, c.marca, r => r.vendas).filter(p => p.valor != null).length >= 2)
       ? `<div class="panel">${H.banner("chart", "Evolução das vendas", `Últimos ${a.period.tipo === "mes" ? "meses" : "períodos"} registrados`)}<div class="panel-body"><div class="legend">${ph.map(c => `<span><i class="sw" style="background:var(${colorOf(c.marca)})"></i>${esc(c.nome)}</span>`).join("")}</div><div class="chart" id="sem-evo"></div><p class="src">Períodos sem registro aparecem como lacuna.</p></div></div>` : "";
     /* sinais */
     const sig = `<div class="panel">${H.banner("bell", "O que os números dizem", "Classificação e confiança de cada leitura")}
@@ -236,7 +237,7 @@
     if (!ui.inicio || A.parse(ui.inicio) == null) ui.inicio = A.lastClosed(ui.tipo, new Date());
     if (!clientList().some(c => c.key === ui.marca)) ui.marca = (clientList()[0] || {}).key || "";
     if (!ui.marca) { view.innerHTML = `<div class="page-head"><div><h1>Semana</h1><p>Nenhum cliente com redes sociais, tráfego pago ou análise de varejo. Cadastre os serviços em Configurações.</p></div></div>`; return; }
-    const ro = readOnly(), per = A.period(ui.tipo, ui.inicio), list = weeks();
+    const ro = readOnly(), per = A.period(ui.tipo, ui.inicio), list = curSub === "analise" ? readWeeks() : weeks();
     const a = A.analyze({ weeks: list, gens: gens(), tipo: ui.tipo, inicio: ui.inicio, clients: analysisClients() });
     const last = A.lastClosed(ui.tipo, new Date()), isFuture = ui.inicio > last;
     const unsaved = Object.keys(drafts).length > 0;
@@ -277,7 +278,7 @@
     }
     const evo = $("#sem-evo", view);
     if (evo && C) {
-      const ser = ph.map(c => A.series(weeks(), a.period.tipo, a.period.inicio, c.marca, r => r.vendas));
+      const ser = ph.map(c => A.series(readWeeks(), a.period.tipo, a.period.inicio, c.marca, r => r.vendas));
       const cats = ser[0].map(p => dm(p.inicio));
       C.lines(evo, { cats, series: ph.map((c, i) => ({ name: c.nome, short: c.nome.split(" ")[0], color: colorOf(c.marca), values: ser[i].map(p => p.valor) })), fmt: money, tipFmt: brl, height: 220 });
     }
@@ -300,7 +301,7 @@
     if (pp) pp.onclick = () => {
       if (Object.keys(drafts).length) { stash(view); if (Object.keys(drafts).length) return H.toast("Há alterações não salvas. Clique em Salvar antes de gerar o PowerPoint."); }
       if (!root.N7Report) return H.toast("O gerador de PowerPoint não carregou. Recarregue a página.");
-      const an = A.analyze({ weeks: weeks(), gens: gens(), tipo: ui.tipo, inicio: ui.inicio, clients: analysisClients() });
+      const an = A.analyze({ weeks: readWeeks(), gens: gens(), tipo: ui.tipo, inicio: ui.inicio, clients: analysisClients() });
       if (!an.clients.some(c => !c.vazio)) return H.toast("Informe pelo menos um número do período antes de gerar o PowerPoint.");
       H.toast("Preparando o PowerPoint…");
       root.N7Lazy.pptx().then(() => root.N7Report.download(an)).then(name => H.toast("PowerPoint gerado: " + name), e => { console.error(e); H.toast("Não foi possível gerar o PowerPoint."); });

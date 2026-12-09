@@ -18,7 +18,7 @@
     if (!clients.length) { view.innerHTML = `<div class="page-head"><div><h1>Relatórios</h1><p>Nenhum cliente com serviço cadastrado. Cadastre em Configurações.</p></div></div>`; return; }
     if (!clients.some(c => c.key === ui.marca)) ui.marca = clients[0].key;
     if (!ui.inicio || !/^\d{4}-\d{2}-01$/.test(ui.inicio)) ui.inicio = A.lastClosed("mes", new Date());
-    const c = clients.find(x => x.key === ui.marca), weeks = S.get("weeks", []);
+    const c = clients.find(x => x.key === ui.marca), weeks = H.readWeeks ? H.readWeeks() : S.get("weeks", []);
     const m = R.model({ client: c, weeks, inicio: ui.inicio, posts: H.posts() });
     const last = A.lastClosed("mes", new Date());
     const row = (k) => `<tr><td>${esc(k.label)}${k.nota ? ` <small class="src">(${esc(k.nota)})</small>` : ""}</td><td class="num">${esc(k.prevText)}</td><td class="num"><b>${esc(k.text)}</b></td><td class="num">${k.pct == null ? `<span class="na">—</span>` : H.delta(k.pct, k.dir === "down")}</td></tr>`;
@@ -49,7 +49,7 @@
     $("#rel-prev", view).onclick = () => { ui.inicio = A.prevStart("mes", ui.inicio); redraw(); };
     $("#rel-next", view).onclick = () => { ui.inicio = A.nextStart("mes", ui.inicio); redraw(); };
     $("#rel-last", view).onclick = () => { ui.inicio = last; redraw(); };
-    $("#rel-obs", view).addEventListener("change", e => setObs(ui.marca, ui.inicio, e.target.value.trim()));
+    $("#rel-obs", view).addEventListener("input", e => setObs(ui.marca, ui.inicio, e.target.value.trim()));
     $("#rel-pptx", view).onclick = () => {
       setObs(ui.marca, ui.inicio, $("#rel-obs", view).value.trim());
       if (!root.N7Relatorio) return H.toast("O gerador de PowerPoint não carregou. Recarregue a página.");
