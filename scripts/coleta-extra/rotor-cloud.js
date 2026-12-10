@@ -1,8 +1,9 @@
 'use strict';
-/* Catálogo oficial em modo consulta. Só as sugestões e os agregados seguem para o App7. */
+/* Catálogo oficial em modo consulta: uma exportação para o estoque e os recortes de promoção. */
 const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const path=require('node:path');
+const {gzipSync}=require('node:zlib');
 const {catalogo,rotor}=require('../../public/assets/js/rotor-promocoes');
 const CATALOGO='https://extra-farma-saas.vercel.app/app-web/catalogo?aba=catalogo&marca=farma';
 const DESTINO='https://app7-eight.vercel.app/api/coletavendas?acao=rotor';
@@ -17,7 +18,8 @@ const countText=s=>{
 function preparar(grid,contagem,dia,coletadoEm){
   if(!Number.isSafeInteger(contagem)||contagem<MIN_ROWS||contagem>MAX_ROWS||grid.length!==contagem+1)
     throw new Error('Quantidade de linhas exportadas diverge do Catálogo.');
-  const rows=catalogo(grid);
+  const todos=catalogo(grid,true);
+  const rows=todos.filter(x=>/^\d{8,14}$/.test(x.ean));
   if(rows.length < Math.floor(contagem*.85))throw new Error('Cobertura de EAN insuficiente.');
   const loja=key=>{
     // The inactive store rollup can present blank balances as no stock, but must also contain many positive balances.
@@ -28,7 +30,12 @@ function preparar(grid,contagem,dia,coletadoEm){
     }));
     return {...all,prior,totalCandidatos:all.prior.length};
   };
-  return {dia,coletadoEm,linhas:contagem,lojas:{M:loja('M'),F:loja('F')}};
+  const limpo=(x,n)=>x.replace(/[\x00-\x1f\x7f]/g,' ').slice(0,n);
+  const mov=(n,min=0)=>Number.isFinite(n)&&n>=min&&n<=1e7?n:null;
+  const inventario=todos.map(x=>[limpo(x.ean,40),limpo(x.nome,320),limpo(x.categoria,120),
+    mov(x.M,-1e7),mov(x.F,-1e7),mov(x.rede),mov(x.preco),mov(x.promo),mov(x.custo)]);
+  const inventarioCompactado=gzipSync(JSON.stringify(inventario),{level:6}).toString('base64');
+  return {dia,coletadoEm,linhas:contagem,lojas:{M:loja('M'),F:loja('F')},inventarioCompactado};
 }
 async function lerXlsx(file){
   try {
