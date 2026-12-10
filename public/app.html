@@ -19,6 +19,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
 <link rel="stylesheet" href="assets/css/app.css">
+<link rel="stylesheet" href="assets/css/sidebar.css">
 </head>
 <body>
 <div class="shell">
@@ -26,6 +27,9 @@
     <div class="side-head">
       <span class="side-logo"><img src="assets/brand/nova7-simbolo.png" alt="" width="26" height="26"></span>
       <span class="side-title"><b>NOVA7</b><small>Central da agência</small></span>
+      <button type="button" class="sidebar-collapse" id="sidebar-collapse" aria-controls="nav" aria-expanded="true" aria-label="Recolher menu lateral" title="Recolher menu lateral">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>
+      </button>
     </div>
     <nav class="side-nav" id="nav"></nav>
     <div class="side-foot"><b>Dados do Google Drive</b>Lidos em 18/11/2026 da Central editorial, dos insights de 3 meses e da auditoria de 10/11.<button type="button" class="btn sm" id="install-btn" hidden>Instalar app</button></div>
@@ -85,6 +89,7 @@
 <script src="assets/js/cerebro-loader.js"></script>
 <script src="assets/js/pwa.js"></script>
 <script src="assets/js/painel-vendas.js"></script>
+<script src="assets/js/sidebar.js"></script>
 <script src="assets/js/boot.js"></script>
 </body>
 </html>
