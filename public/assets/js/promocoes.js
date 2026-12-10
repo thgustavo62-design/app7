@@ -412,7 +412,7 @@
       c = await loadLoja(ui.loja);
       const outra = lojas.find(l => l.key !== ui.loja); if (outra && tab === "visao" && ui.compare && !cache[outra.key]) { try { await loadLoja(outra.key); } catch (e) { /* sem a outra loja */ } }
     } catch (e) { host.innerHTML = `<p class="notice">${esc(e.message)} <button type="button" class="btn sm" id="pm-retry">Tentar de novo</button></p>`; $("#pm-retry", view).onclick = () => draw(view, tab); return; }
-    host.innerHTML = tab === "visao" ? await overview(view, c) : tab === "candidatos" ? (["M","F"].includes(ui.loja) && root.N7Rotor ? '<details><summary>Listas da base histórica</summary><div class="panel-body"><p class="src">Estes filtros usam importações anteriores. O estoque automático de hoje é exibido no Rotor acima.</p>' + (c.a.resumo ? candidatesView(c) : '<p class="notice">Não há resultados na base histórica desta loja.</p>') + '</div></details>' : candidatesView(c)) : tab === "campanha" ? campaignView(c) : tab === "campanhas" ? savedView(c) : tab === "resultado" ? resultView(c) : tab === "analise" ? await analiseView() : importView(c);
+    host.innerHTML = tab === "visao" ? await overview(view, c) : tab === "candidatos" ? (["M","F"].includes(ui.loja) && root.N7Rotor ? '<details><summary>Histórico de importações manuais</summary><div class="panel-body"><p class="src">Os filtros desta seção são apenas do histórico. Use os filtros do Rotor acima para a coleta automática.</p>' + (c.a.resumo ? candidatesView(c) : '<p class="notice">Não há resultados na base histórica desta loja.</p>') + '</div></details>' : candidatesView(c)) : tab === "campanha" ? campaignView(c) : tab === "campanhas" ? savedView(c) : tab === "resultado" ? resultView(c) : tab === "analise" ? await analiseView() : importView(c);
     wire(view, tab, c);
   }
 
@@ -491,7 +491,7 @@
         <p>Estoque e vendas de 60 e 90 dias de cada loja: o que está parado, o que gira, o que está para acabar e por quanto vender sem furar o piso de margem. As lojas nunca se misturam.</p></div>
         <div class="seg" id="pm-loja" role="group" aria-label="Loja">${lojas.map(l => `<button type="button" data-v="${esc(l.key)}" aria-pressed="${l.key === ui.loja}">${esc(l.name)}</button>`).join("")}</div></div>
       <nav class="subtabs scroll in-side" aria-label="Central de Promoções">${TABS.map(([id, n]) => `<a href="#promocoes${id === "visao" ? "" : "/" + id}" ${id === tab ? 'aria-current="page"' : ""}>${n}</a>`).join("")}</nav>
-      ${tab === "candidatos" ? `<div class="toolbar"><label class="lbl" for="pm-regra" style="margin:0">Regra de preço</label><select id="pm-regra">${Object.values(P.REGRAS).map(x => `<option value="${x.id}" ${x.id === ui.regra ? "selected" : ""}>${esc(x.nome)} · piso ${pct(x.margemMin)}</option>`).join("")}</select></div>` : ""}
+      ${tab === "candidatos" ? `<div class="toolbar"><label class="lbl" for="pm-regra" style="margin:0">Regra de preço da base manual</label><select id="pm-regra">${Object.values(P.REGRAS).map(x => `<option value="${x.id}" ${x.id === ui.regra ? "selected" : ""}>${esc(x.nome)} · piso ${pct(x.margemMin)}</option>`).join("")}</select></div>` : ""}
       ${tab === "candidatos" && ["M","F"].includes(ui.loja) ? '<section id="pm-rotor" class="panel"></section>' : ""}
       <div id="pm-body" class="view" style="gap:16px"></div>`;
     $$("#pm-loja button", view).forEach(b => { b.onclick = () => { ui.loja = b.dataset.v; saveUi(); render(view, H, tab); }; });
