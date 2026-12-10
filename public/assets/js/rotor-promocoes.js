@@ -20,13 +20,13 @@
   function catalogo(rows, incluirSemEan=false) {
     const h = (rows[0] || []).map(norm);
     if (!headers.every(k => h.filter(x => x === k).length === 1)) throw Error('Use a planilha de Exportar planilha do Catálogo de produtos do Extra Farma.');
-    const ci = Object.fromEntries(headers.map(k => [k,h.indexOf(k)]));
+    const ci = Object.fromEntries([...headers,'custo medio'].map(k => [k,h.indexOf(k)]));
     return rows.slice(1).filter(r => incluirSemEan || /^\d{8,14}$/.test(String(r[ci.ean] ?? '').trim())).map(r => {
       const g = k => r[ci[k]], str = k => String(g(k) ?? '').trim();
       return {ean:str('ean'),nome:str('descricao big'),categoria:str('categoria'),ms:str('registro ms'),
         tarja:norm(g('tarja')),controle:norm(g('controle')),receita:norm(g('retem receita')),
         M:numero(g('estoque matriz')),F:numero(g('estoque filial 04')),
-        rede:numero(g('vendidos 90 d')),preco:numero(g('preco')),promo:numero(g('promocao')),custo:numero(g('ultima entrada'))};
+        rede:numero(g('vendidos 90 d')),preco:numero(g('preco')),promo:numero(g('promocao')),custo:numero(g('ultima entrada')),custoMedio:numero(g('custo medio'))};
     });
   }
   // Triagem para conferir o cadastro, nunca uma recomendação de oferta.
@@ -191,7 +191,7 @@
           const qty=n=>n==null?'Não informado':inteiro(n);
           const tr=cols=>cols.map(v=>'<td>'+escap(v)+'</td>').join('');
           const totalPag=Math.max(1,Math.ceil(j.total/j.porPagina));
-          const rows=j.itens.map(x=>'<tr>'+tr([x.nome+(x.ean?' · '+x.ean:''),x.categoria||'Sem categoria',qty(x.saldo),qty(x.rede90),brl(x.precoVenda),brl(x.precoPromocao),brl(x.custoUltimaEntrada)])+'</tr>').join('');
+          const rows=j.itens.map(x=>'<tr>'+tr([x.nome+(x.ean?' · '+x.ean:''),x.categoria||'Sem categoria',qty(x.saldo),qty(x.rede90),brl(x.precoVenda),brl(x.precoPromocao),brl(x.custoUltimaEntrada)+(x.custoOrigem==='minas-referencia'?' · Minas Farma (referência)':'')])+'</tr>').join('');
           out.innerHTML='<p role="status"><b>'+inteiro(j.total)+'</b> produtos neste filtro · catálogo com '+inteiro(j.linhas)+' linhas · '+dataColeta.format(new Date(j.coletadoEm))+' (Brasília).</p>'+
             (rows?'<div class="table-wrap"><table><thead><tr>'+cols.map(v=>'<th>'+escap(v)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>':'<p class="notice info">Nenhum produto encontrado neste filtro.</p>')+
             '<div class="toolbar"><button data-estoque-prev class="btn sm" '+(j.pagina<=1?'disabled':'')+'>Anterior</button><span>Página '+inteiro(j.pagina)+' de '+inteiro(totalPag)+'</span><button data-estoque-next class="btn sm" '+(j.pagina>=totalPag?'disabled':'')+'>Próxima</button></div>';
