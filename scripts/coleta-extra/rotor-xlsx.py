@@ -1,4 +1,5 @@
 """Read the provider's native XLSX. Writes cells to the child stdout pipe only."""
+import io
 import json
 import pathlib
 import sys
@@ -23,7 +24,7 @@ def grid(path):
             raise ValueError("archive")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        book = openpyxl.load_workbook(path, read_only=True, data_only=True, keep_links=False)
+        book = openpyxl.load_workbook(io.BytesIO(path.read_bytes()), read_only=True, data_only=True, keep_links=False)
     try:
         if len(book.worksheets) != 1:
             raise ValueError("worksheets")
