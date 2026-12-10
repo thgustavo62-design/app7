@@ -51,7 +51,7 @@ async function pedirRedeploy({base,token,dia,request=fetch}){
   if(j.ok!==true||j.dia!==dia||typeof j.novo!=='boolean')throw new Error('Dados gravados. O App7 não confirmou a solicitação de redeploy.');
   return j.novo?'solicitado':'já registrado';
 }
-async function ler({dias,login,senha,chromium,comRotor}){
+async function ler({dias,login,senha,chromium,comRotor,apenasEstoque=false}){
   if(!login||!senha)throw new Error('Falta a conta de leitura para o Extra Farma.');
   const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_BROWSER_CHANNEL==='chrome'?{channel:'chrome'}:{})});
   try{
@@ -70,7 +70,7 @@ async function ler({dias,login,senha,chromium,comRotor}){
     catch{throw new Error('Não foi possível confirmar login na origem; nada enviado.');}
     console.log('Sessão do Extra Farma confirmada.');
     const result=[];
-    for(const dia of dias) {
+    if(!apenasEstoque) for(const dia of dias) {
     const atual=[];
     for(const loja of [3,4]){
       await page.goto(START,{waitUntil:'domcontentloaded',timeout:40000});
@@ -112,7 +112,7 @@ async function ler({dias,login,senha,chromium,comRotor}){
     let rotor = null;
     if(comRotor){
       try { rotor = await lerRotor(page,dias[0]); }
-      catch { console.error('Catálogo: exportação ou contagem não confirmada; mantém o último estoque.'); }
+      catch (err) { console.error('Catálogo: '+(err?.rotorEtapa||'validação não identificada')+'; mantém o último estoque.'); if(apenasEstoque)throw err; }
       if(rotor)console.log('Catálogo conciliado nas duas lojas.');
     }
     return {result,rotor};
@@ -136,11 +136,20 @@ async function publicar({result,rotor,comRotor,base,token,redeploy,request=fetch
 }
 async function main(){
   // Às 22h, publicação do dia corrente. Um backfill não dispara redeploy por padrão.
-  const asked=process.env.FECHAMENTO_DIA||'', dias=diasDaExecucao(Date.now(),asked), preview=process.env.FECHAMENTO_SOMENTE_LEITURA==='true';
+  const modo=process.env.FECHAMENTO_DIA||'', apenasEstoque=modo==='estoque';
+  const asked=apenasEstoque?'':modo, dias=diasDaExecucao(Date.now(),asked), preview=process.env.FECHAMENTO_SOMENTE_LEITURA==='true';
   const token=process.env.VENDAS_COLETOR_TOKEN, base=process.env.APP7_URL||APP_ORIGIN;
   if(!preview){endpoint(base);if(!keyOk(token))throw new Error('Configure a chave dedicada do App7 antes da coleta.');}
   const comRotor=!asked;
-  const {result,rotor}=await ler({dias,login:process.env.EXTRA_FARMA_LOGIN,senha:process.env.EXTRA_FARMA_SENHA,chromium:require('playwright').chromium,comRotor});
+  const {result,rotor}=await ler({dias,login:process.env.EXTRA_FARMA_LOGIN,senha:process.env.EXTRA_FARMA_SENHA,chromium:require('playwright').chromium,comRotor,apenasEstoque});
+  if(apenasEstoque){
+    if(!rotor)throw new Error('Estoque não validado.');
+    if(preview){console.log('Estoque conferido nas duas lojas; nenhum envio.');return;}
+    await enviarRotor({token,snapshot:rotor});
+    console.log('App7 confirmou o estoque das duas lojas em '+dias[0]+'.');
+    if(process.env.APP7_REDEPLOY==='true')console.log('Redeploy: '+await pedirRedeploy({base,token,dia:dias[0]})+'.');
+    return;
+  }
   if(preview){
     if(comRotor&&!rotor)throw new Error('Leitura das vendas conferida; leitura do Catálogo não confirmada. Nenhum envio.');
     console.log('Leitura verificada nas duas lojas em '+dias.join(', ')+(rotor?' com estoque do Catálogo':'')+'; nenhum envio.');
