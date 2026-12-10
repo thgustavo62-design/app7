@@ -45,7 +45,10 @@ test('opens an authenticated page in place, downloads only the official export a
   assert.equal(snapshot.coletadoEm,instant);
   assert.deepEqual(events,['goto','export','delete']);
   dl.url=()=> 'https://different.example/export.xlsx';
-  await assert.rejects(lerRotor(page,dia,{lerPlanilha:async()=>fixture()}),/Origem ou tipo/);
+  let workbookRead=false;
+  await assert.rejects(lerRotor(page,dia,{lerPlanilha:async()=>{workbookRead=true;return fixture();}}),
+    {message:'Etapa de estoque não confirmada.',rotorEtapa:'validar a origem e o tipo de XLSX'});
+  assert.equal(workbookRead,false);
   assert.equal(events.at(-1),'delete');
 });
 
