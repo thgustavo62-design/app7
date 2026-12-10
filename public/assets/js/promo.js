@@ -313,11 +313,11 @@
     return r;
   }
   /* o que o PowerPoint da Semana mostra: cada campanha da farmácia que rodou no período (não rascunho), medida pela venda diária da coleta; a que não dá para medir fica dita, nunca zerada */
-  function resultadosDaSemana(campanhas, col, per, loja) {
+  function resultadosDaSemana(campanhas, col, per, loja, key) {
     return (campanhas || []).filter(c => c.status !== "rascunho" && c.inicio && c.inicio <= per.fim && (c.fim || c.inicio) >= per.inicio && (c.itens || []).length).map(c => {
       const r = resultadoDaColeta(Object.assign({}, c, { fim: c.fim || c.inicio }), col || { dias: [], itens: {} });
       const medido = r.dias >= 1 && r.casados > 0;
-      return { loja, nome: c.nome, tipo: c.tipo, inicio: c.inicio, fim: c.fim || c.inicio, status: c.status, medido, dias: r.dias, diasCampanha: r.diasCampanha, un: r.un, unBase: r.unBase, lift: r.lift, receita: r.receita, receitaBase: r.receitaBase,
+      return { loja, key, nome: c.nome, tipo: c.tipo, inicio: c.inicio, fim: c.fim || c.inicio, status: c.status, medido, dias: r.dias, diasCampanha: r.diasCampanha, un: r.un, unBase: r.unBase, lift: r.lift, receita: r.receita, receitaBase: r.receitaBase,
         margem: r.margem, margemBase: r.margemBase, margemIncremental: r.margemIncremental, classe: r.classe, confianca: r.confianca, casados: r.casados, itensCampanha: r.itensCampanha };
     });
   }

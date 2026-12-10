@@ -12,7 +12,7 @@
   const kpi = (label, cur, prev, fmt, { dir = "up", nota = "" } = {}) => ({ label, cur, prev, text: cur == null ? "sem dado" : fmt(cur), prevText: prev == null ? "sem dado" : fmt(prev), pct: pctOf(cur, prev), dir, nota });
   const tone = k => (k.pct == null || !k.dir || Math.abs(k.pct) < 0.5 ? "flat" : (k.pct >= 0) === (k.dir === "up") ? "good" : "bad");
 
-  function model({ client, weeks, inicio, posts = [], today = new Date() }) {
+  function model({ client, weeks, inicio, posts = [], promo = null, today = new Date() }) {
     const pair = A.monthPair(weeks, inicio, client.key), per = A.period("mes", inicio), prevPer = A.period("mes", A.prevStart("mes", inicio));
     const { cur, prev, d, dp, temPrev } = pair, r = cur.row, pr = prev.row;
     const has = s => SV.has(client, s), avisos = [], sections = [];
@@ -56,6 +56,23 @@
       partial("vendas", "Vendas");
       sections.push({ id: "varejo", nome: SV.SERVICES.varejo.name, kpis: k, vazio: r.vendas == null && r.compras == null });
     }
+    /* promoções do mês (só farmácias com o serviço): campanhas que rodaram e o que a venda diária fechada mediu; campanha sem dia fechado suficiente é dita, nunca zerada */
+    if (has("promocoes") && promo && promo.atual) {
+      const atual = promo.atual, prev = promo.anterior, medidas = l => l.filter(r => r.medido), soma = (l, f) => l.reduce((t, r) => t + (f(r) || 0), 0);
+      const lift = l => { const b = soma(l, r => r.unBase); return b > 0 ? (soma(l, r => r.un) / b - 1) * 100 : null; };
+      const mc = medidas(atual), mp = prev ? medidas(prev) : [];
+      sections.push({
+        id: "promocoes", nome: SV.SERVICES.promocoes.name, vazio: !atual.length,
+        kpis: [
+          kpi("Campanhas no mês", atual.length, prev ? prev.length : null, int),
+          kpi("Campanhas medidas pela venda diária", mc.length, prev ? mp.length : null, int, { nota: atual.length > mc.length ? `${atual.length - mc.length} sem dia fechado suficiente para medir` : "" }),
+          kpi("Unidades vendidas nas campanhas medidas", mc.length ? soma(mc, r => r.un) : null, mp.length ? soma(mp, r => r.un) : null, int),
+          kpi("Unidades acima do esperado", lift(mc), lift(mp), v => (v >= 0 ? "+" : "") + dec(v, 0) + "%", { nota: "contra o mesmo dia da semana fora da campanha" })
+        ],
+        lista: atual.slice().sort((a, b) => a.inicio.localeCompare(b.inicio)).map(r => ({ inicio: r.inicio, fim: r.fim, nome: r.nome || r.tipo, tipo: r.tipo, leitura: r.medido ? `${r.classe} (confiança ${String(r.confianca).toLowerCase()})` : "não medida: falta venda diária fechada" }))
+      });
+      if (atual.length > mc.length) avisos.push("Promoções: campanhas sem venda diária fechada suficiente não entram nos números de resultado (falta de dado, não resultado zero).");
+    } else if (has("promocoes") && promo === false) avisos.push("Promoções: o resultado das campanhas não foi carregado; recarregue a tela para incluí-lo.");
     /* entregas: pautas do calendário com data dentro do mês */
     if (has("redes") || has("criativos")) {
       const mine = posts.filter(p => p.b === client.key && p.date >= per.inicio && p.date <= per.fim);
@@ -74,7 +91,7 @@
     const porSemana = cur.esperadas.map(s => { const w = weeks.find(x => x.tipo === "semana" && x.marca === client.key && x.inicio === s); const n = w ? A.norm(w) : null; return { inicio: s, label: `${dm(s)}–${dm(A.period("semana", s).fim)}`, n, d: n ? A.derive(n) : null }; });
     if (cur.esperadas.length && cur.fonte !== "vazio") avisos.push(`O fechamento soma só semanas inteiras dentro do mês (${cur.esperadas.map(s => dm(s)).join(", ")}); a semana que começa num mês e termina no outro não entra.`);
     if (!temPrev) avisos.push(`Sem números de ${prevPer.label} para comparar.`);
-    const ORDEM = { redes: 0, trafego: 1, varejo: 2, entregas: 3 };
+    const ORDEM = { redes: 0, trafego: 1, varejo: 2, promocoes: 2.5, entregas: 3 };
     sections.sort((x, y) => ORDEM[x.id] - ORDEM[y.id]);
     const all = sections.filter(s => s.id !== "entregas").flatMap(s => s.kpis.map(k => Object.assign({ secao: s.nome }, k)));   /* contagens pequenas de pautas não viram destaque */
     const destaques = all.filter(k => k.pct != null && Math.abs(k.pct) >= 5 && k.cur != null && k.prev >= 20)         /* base pequena é inconclusiva */.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct)).slice(0, 4)
@@ -135,6 +152,10 @@
       if (sec.id === "trafego") {
         const ws = m.porSemana.filter(w => w.n && w.n.ads.gasto != null);
         if (ws.length >= 2 && y <= 5.3) s.addChart(pres.charts.BAR, [{ name: "Investimento por semana", labels: ws.map(w => w.label), values: ws.map(w => w.n.ads.gasto) }], { x: 0.6, y, w: 12.1, h: Math.max(1.4, 6.9 - y), barDir: "col", chartColors: [accent], showLegend: false, catAxisLabelFontFace: FONT, catAxisLabelFontSize: 11, valAxisLabelFontFace: FONT, valAxisLabelFontSize: 10, valAxisLabelFormatCode: "#,##0", valAxisMinVal: 0, valGridLine: { color: "E8E6E1", size: 0.5 }, showTitle: false });
+      }
+      if (sec.id === "promocoes" && sec.lista && sec.lista.length) {
+        const rows = [[head("Período"), head("Campanha"), head("Leitura")], ...sec.lista.slice(0, Math.max(1, Math.floor((6.8 - y) / 0.34))).map(p => [cell(dm(p.inicio) + (p.fim && p.fim !== p.inicio ? "–" + dm(p.fim) : "")), cell(p.nome, { fontSize: 11 }), cell(p.leitura, { fontSize: 11 })])];
+        s.addTable(rows, { x: 0.6, y, w: 12.1, colW: [1.8, 5.0, 5.3], rowH: 0.32, border });
       }
       if (sec.id === "entregas" && sec.lista && sec.lista.length) {
         const rows = [[head("Data"), head("Peça"), head("Formato")], ...sec.lista.slice(0, Math.max(1, Math.floor((6.8 - y) / 0.34))).map(p => [cell(dm(p.data)), cell(p.titulo, { fontSize: 11 }), cell(p.formato)])];

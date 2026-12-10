@@ -6,6 +6,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const promoCache = {};
   const ui = Object.assign({ marca: "", inicio: "" }, (() => { try { return S.get("relatorios", {}) || {}; } catch (e) { return {}; } })());
   const isAdmin = () => !!root.N7User && root.N7User.tipo !== "cliente" && root.N7User.papel === "admin";
   const obsKey = (m, i) => `${m}|${i}`;
@@ -19,10 +20,18 @@
     if (!clients.some(c => c.key === ui.marca)) ui.marca = clients[0].key;
     if (!ui.inicio || !/^\d{4}-\d{2}-01$/.test(ui.inicio)) ui.inicio = A.lastClosed("mes", new Date());
     const c = clients.find(x => x.key === ui.marca), weeks = H.readWeeks ? H.readWeeks() : S.get("weeks", []);
-    const m = R.model({ client: c, weeks, inicio: ui.inicio, posts: H.posts() });
+    const pk = c.key + "|" + ui.inicio, ini = ui.inicio, pc = promoCache[pk];                /* undefined = ainda não buscou; "carregando"; false = não deu para buscar; { atual, anterior } = pronto */
+    if (SV.has(c, "promocoes") && ["M", "F"].includes(c.key) && root.N7PromoBrain && root.N7PromoBrain.resultadosDaSemana && pc === undefined) {
+      promoCache[pk] = "carregando";
+      const per = A.period("mes", ui.inicio), pv = A.period("mes", A.prevStart("mes", ui.inicio));
+      Promise.all([root.N7PromoBrain.resultadosDaSemana(per, { key: c.key }), root.N7PromoBrain.resultadosDaSemana(pv, { key: c.key })])
+        .then(([atual, anterior]) => { promoCache[pk] = { atual, anterior }; }, () => { promoCache[pk] = false; })
+        .then(() => { if (ui.marca === c.key && ui.inicio === ini && view.isConnected !== false) render(view, H); });
+    }
+    const m = R.model({ client: c, weeks, inicio: ui.inicio, posts: H.posts(), promo: SV.has(c, "promocoes") && ["M", "F"].includes(c.key) && promoCache[pk] !== "carregando" ? promoCache[pk] : undefined });
     const last = A.lastClosed("mes", new Date());
     const row = (k) => `<tr><td>${esc(k.label)}${k.nota ? ` <small class="src">(${esc(k.nota)})</small>` : ""}</td><td class="num">${esc(k.prevText)}</td><td class="num"><b>${esc(k.text)}</b></td><td class="num">${k.pct == null ? `<span class="na">—</span>` : H.delta(k.pct, k.dir === "down")}</td></tr>`;
-    const sec = s => `<div class="panel">${H.banner(({ trafego: "target", redes: "ig", varejo: "cart", entregas: "cal" })[s.id] || "file", esc(s.nome), s.vazio ? "sem números neste mês" : `${esc(m.periodo.label)} comparado a ${esc(m.anterior.label)}`)}
+    const sec = s => `<div class="panel">${H.banner(({ trafego: "target", redes: "ig", varejo: "cart", promocoes: "tag", entregas: "cal" })[s.id] || "file", esc(s.nome), s.vazio ? "sem números neste mês" : `${esc(m.periodo.label)} comparado a ${esc(m.anterior.label)}`)}
       ${s.vazio ? `<div class="panel-body"><p class="notice">Sem números de ${esc(s.nome.toLowerCase())} neste mês. ${s.id === "entregas" ? "" : "Informe na tela Semana ou busque da Meta."}</p></div>`
         : `<div class="table-wrap"><table><thead><tr><th>Indicador</th><th class="num">Mês anterior</th><th class="num">${esc(m.periodo.label.split(" de ")[0])}</th><th class="num">Variação</th></tr></thead><tbody>${s.kpis.filter(k => k.cur != null || k.prev != null || (k.nota && s.id === "trafego")).map(row).join("")}</tbody></table></div>`}
       ${s.id === "trafego" && !s.vazio ? `<div class="panel-body"><div class="chart" id="rel-ads"></div><p class="src">Investimento por semana inteira dentro do mês.</p></div>` : ""}</div>`;
