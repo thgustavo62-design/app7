@@ -8,7 +8,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const TABS = [["visao", "Visão geral"], ["candidatos", "Candidatos"], ["campanha", "Montar campanha"], ["campanhas", "Campanhas"], ["resultado", "Resultado"], ["analise", "Análise completa"], ["importar", "Importar"]];
+  const TABS = [["visao", "Visão geral"], ["agente", "Agente"], ["candidatos", "Candidatos"], ["campanha", "Montar campanha"], ["campanhas", "Campanhas"], ["resultado", "Resultado"], ["analise", "Análise completa"], ["importar", "Importar"]];
   const LISTAS = [["queima", "Queima", "Estoque parado ou encalhado com preço que respeita o piso"], ["atrair", "Atrair", "Isca e giro: itens que puxam cliente"], ["margem", "Margem", "Proteger: vendem bem com boa margem"], ["ruptura", "Ruptura", "Vendem bem e o estoque acaba em poucos dias"], ["semCusto", "Sem custo", "Sem custo não existe piso"], ["semDescontoReal", "Sem desconto real", "O piso fica igual ou acima do preço atual"]];
   const ui = Object.assign({ loja: "", regra: "padrao", lista: "queima", cat: "all", q: "", limit: 50, ord: "", compare: false }, (() => { try { return S.get("promoui", {}) || {}; } catch (e) { return {}; } })());
   const cache = {};                                  /* loja -> { data, a } */
@@ -426,6 +426,35 @@
       });
     }
   }
+  /* ---------- Agente de Promoções: o plano é calculado em promo-agente.js; aqui só se busca a coleta e se ligam os botões ---------- */
+  let planoAg = null;
+  async function agenteHtml(c) {
+    if (!root.N7PromoAgente) return '<p class="notice">O agente não carregou. Recarregue a página.</p>';
+    const temRotor = ["M", "F"].includes(ui.loja);
+    let rotor = null;
+    if (temRotor) { try { rotor = (await api("/api/promo?acao=rotor&loja=" + encodeURIComponent(ui.loja))).snapshot; } catch (e) { /* sem coleta: o agente diz que está sem dado */ } }
+    planoAg = root.N7PromoAgente.plano({ loja: ui.loja, data: c.data, a: c.a, rotor, temRotor });
+    return root.N7PromoAgente.html(planoAg, { banner: H.banner, esc, brl });
+  }
+  function abrirCampanha(c, id) {
+    const x = c.data.campanhas.find(y => y.id === id); if (!x) return;
+    saveCart(ui.loja, { camp: { id: x.id, v: x.v, nome: x.nome, tipo: x.tipo, regra: x.regra, inicio: x.inicio, fim: x.fim, status: x.status }, linhas: x.itens.map(i => ({ b: i.b, por: i.por })) });
+    location.hash = "#promocoes/campanha";
+  }
+  function wireAgente(view, c) {
+    $$("[data-ag-abrir]", view).forEach(b => { b.onclick = () => abrirCampanha(c, b.dataset.agAbrir); });
+    $$("[data-ag-montar]", view).forEach(b => {
+      let armado = false;
+      b.onclick = () => {
+        const p = planoAg && planoAg.agenda.propostas[Number(b.dataset.agMontar)]; if (!p) return;
+        const atual = cartOf(ui.loja);
+        if (atual.linhas.length && !armado) { armado = true; b.textContent = "Substituir a cesta atual?"; setTimeout(() => { armado = false; b.textContent = "Montar rascunho"; }, 4000); return; }
+        saveCart(ui.loja, { camp: { id: "", v: "", nome: p.nome, tipo: p.tipo, regra: p.regra, inicio: p.inicio, fim: p.fim, status: "rascunho" }, linhas: p.linhas.map(l => ({ b: l.b, por: l.por })) });
+        H.toast("Rascunho montado. Revise e salve em Montar campanha.");
+        location.hash = "#promocoes/campanha";
+      };
+    });
+  }
   async function commit(v, btn, fn) {
     btn.disabled = true; const t0 = btn.textContent;
     try { const msg = await fn(); bust(ui.loja); H.toast(msg); pend = { estoque: null, vendas: [] }; await draw(v, "importar"); }
@@ -445,6 +474,7 @@
       c = await loadLoja(ui.loja);
       const outra = lojas.find(l => l.key !== ui.loja); if (outra && tab === "visao" && ui.compare && !cache[outra.key]) { try { await loadLoja(outra.key); } catch (e) { /* sem a outra loja */ } }
     } catch (e) { host.innerHTML = `<p class="notice">${esc(e.message)} <button type="button" class="btn sm" id="pm-retry">Tentar de novo</button></p>`; $("#pm-retry", view).onclick = () => draw(view, tab); return; }
+    if (tab === "agente") { host.innerHTML = await agenteHtml(c); wireAgente(view, c); return; }
     host.innerHTML = tab === "visao" ? await overview(view, c) : tab === "candidatos" ? (["M","F"].includes(ui.loja) && root.N7Rotor ? '<details><summary>Histórico de importações manuais</summary><div class="panel-body"><p class="src">Os filtros desta seção são apenas do histórico. Use os filtros do Rotor acima para a coleta automática.</p>' + (c.a.resumo ? candidatesView(c) : '<p class="notice">Não há resultados na base histórica desta loja.</p>') + '</div></details>' : candidatesView(c)) : tab === "campanha" ? campaignView(c) : tab === "campanhas" ? savedView(c) : tab === "resultado" ? resultView(c) : tab === "analise" ? await analiseView() : importView(c);
     wire(view, tab, c);
   }

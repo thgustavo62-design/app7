@@ -1,0 +1,126 @@
+// Agente de Promoções: organiza o que está parado ou repetido e monta rascunhos para os próximos dias, sem nunca aprovar nem publicar.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../public/assets/js/promo-ingest.js'); require('../public/assets/js/promo.js'); require('../public/assets/js/promo-agente.js');
+const P = globalThis.N7Promo, G = globalThis.N7PromoAgente;
+
+const HOJE = '2026-12-13';                       /* domingo: os próximos 7 dias são segunda 14 a domingo 20 */
+const dias = (q, v) => ({ '2026-10-20': [q, v], '2026-11-05': [q, v], '2026-11-20': [q, v], '2026-12-02': [q, v], '2026-12-10': [q, v] });
+let n = 0;
+const it = (desc, o = {}) => Object.assign({ barras: String(7890000000000 + ++n), desc, estoque: 30, preco: 40, custo: 22, dias: dias(3, 120) }, o);
+const itens = () => [
+  ...['FRALDA PAMPERS M', 'FRALDA HUGGIES G', 'FRALDA BABYSEC P', 'LENCO UMEDECIDO BABY', 'MAMADEIRA BEBE 240ML', 'POMADA ASSADURA BEBE'].map((d, i) => it(d, { preco: 40 + i, custo: 22 + i, dias: dias(2 + i, 90 + 10 * i) })),
+  ...['LEITE NINHO FORMULA 400G', 'FORMULA NAN 800G', 'MUCILON CEREAL 400G', 'LEITE NESTOGENO 400G'].map((d, i) => it(d, { preco: 30 + i, custo: 17 + i })),
+  ...['SHAMPOO SEDA 325ML', 'CONDICIONADOR SEDA 325ML', 'DESODORANTE REXONA', 'SABONETE DOVE', 'CREME DENTAL COLGATE', 'HIDRATANTE NIVEA'].map((d, i) => it(d, { preco: 15 + i, custo: 7 + i * 0.5 })),
+  ...['SABAO OMO 1KG', 'AMACIANTE COMFORT 2L', 'DETERGENTE YPE', 'DESINFETANTE PINHO SOL', 'ALVEJANTE QBOA'].map((d, i) => it(d, { preco: 12 + i, custo: 7 + i * 0.4 })),
+  it('WHEY PROTEINA 900G', { preco: 150, custo: 90 }), it('CREATINA 300G', { preco: 80, custo: 48 }), it('VITAMINA C 60 CAPS', { preco: 30, custo: 17 }),
+  it('PARACETAMOL 750MG 20 CPS', { preco: 9, custo: 3 }), it('DIPIRONA 500MG 10 CPS', { preco: 8, custo: 3 }),
+  it('PRODUTO SEM CUSTO FRALDA', { custo: 0 }),
+  it('ENCALHADO XAROPE ANTIGO', { dias: {}, estoque: 80, preco: 25, custo: 10 }), it('ENCALHADO CAIXA PRESENTE', { dias: {}, estoque: 60, preco: 50, custo: 20 }),
+  it('ENCALHADO KIT VIAGEM', { dias: {}, estoque: 70, preco: 35, custo: 14 }), it('ENCALHADO ESTOJO', { dias: {}, estoque: 40, preco: 45, custo: 18 })
+];
+const analise = () => P.analyze({ items: itens(), ref: '2026-12-12' });
+const camp = (o = {}) => Object.assign({ id: 'c-' + (++n), nome: 'Camp', tipo: 'Corta Preço', regra: 'corta', inicio: '2026-12-14', fim: '2026-12-14', status: 'rascunho', itens: [{ b: '1', d: 'X' }], criadoEm: '2026-12-12T10:00:00Z' }, o);
+
+test('fontes: dá a idade do estoque, das vendas e da coleta, e diz quando não tem', () => {
+  const f = o => Object.fromEntries(G.fontes(Object.assign({ hoje: HOJE, now: new Date('2026-12-13T12:00:00Z') }, o)).map(x => [x.id, x]));
+  assert.equal(f({ estoqueEm: '2026-12-13' }).estoque.estado, 'ok');
+  assert.equal(f({ estoqueEm: '2026-12-09T08:00:00Z' }).estoque.estado, 'velho'); assert.match(f({ estoqueEm: '2026-12-09' }).estoque.texto, /4 dias/);
+  assert.equal(f({ estoqueEm: '2026-11-20' }).estoque.estado, 'vencido'); assert.equal(f({ estoqueEm: '' }).estoque.estado, 'sem');
+  assert.equal(f({ cobertura: { inicio: '2026-09-01', fim: '2026-12-12' } }).vendas.estado, 'ok');
+  assert.equal(f({ cobertura: { inicio: '2026-12-01', fim: '2026-12-12' } }).vendas.estado, 'velho', 'menos de 60 dias de vendas não é confiável');
+  assert.equal(f({}).vendas.estado, 'sem'); assert.ok(!f({}).rotor, 'loja sem Rotor não mostra a coleta');
+  assert.equal(f({ temRotor: true, rotor: { coletadoEm: '2026-12-13T08:00:00Z' } }).rotor.estado, 'ok');
+  assert.equal(f({ temRotor: true, rotor: { coletadoEm: '2026-12-10T08:00:00Z' } }).rotor.estado, 'velho');
+  assert.equal(f({ temRotor: true, rotor: null }).rotor.estado, 'sem');
+});
+
+test('organizar: encerrar, publicar, vencido, sem itens, datas invertidas, parado e item repetido; nada de ruído em campanha encerrada', () => {
+  const t = (cs) => G.organizar({ campanhas: cs, hoje: HOJE }).map(x => x.titulo);
+  assert.deepEqual(t([camp({ status: 'publicada', inicio: '2026-12-01', fim: '2026-12-10' })]), ['Encerrar']);
+  assert.deepEqual(t([camp({ status: 'aprovada', inicio: '2026-12-14', fim: '2026-12-15' })]), ['Publicar'], 'aprovada que começa amanhã e não foi publicada');
+  assert.deepEqual(t([camp({ status: 'aprovada', inicio: '2026-12-20', fim: '2026-12-21' })]), [], 'aprovada com início distante não incomoda');
+  assert.ok(t([camp({ status: 'rascunho', inicio: '2026-12-01', fim: '2026-12-05' })]).includes('Rascunho vencido'));
+  assert.ok(t([camp({ status: 'rascunho', inicio: '2026-12-10', fim: '2026-12-20' })]).includes('Já deveria ter começado'));
+  assert.ok(t([camp({ itens: [] })]).includes('Sem itens')); assert.ok(t([camp({ inicio: '2026-12-20', fim: '2026-12-18' })]).includes('Datas invertidas'));
+  assert.ok(t([camp({ inicio: '', fim: '' })]).includes('Sem datas'));
+  assert.ok(t([camp({ criadoEm: '2026-11-20T10:00:00Z', inicio: '2026-12-20', fim: '2026-12-21' })]).includes('Rascunho parado'));
+  assert.deepEqual(t([camp({ status: 'encerrada', inicio: '2026-12-01', fim: '2026-12-02', itens: [] })]), [], 'encerrada não gera alerta');
+  const a = camp({ id: 'a', nome: 'A', status: 'publicada', inicio: '2026-12-14', fim: '2026-12-20', itens: [{ b: '1', d: 'FRALDA' }, { b: '2', d: 'LEITE' }] });
+  const rep = G.organizar({ campanhas: [a, camp({ id: 'b', nome: 'B', status: 'rascunho', inicio: '2026-12-16', fim: '2026-12-17', itens: [{ b: '2', d: 'LEITE' }] })], hoje: HOJE });
+  assert.equal(rep[0].titulo, 'Item repetido'); assert.equal(rep[0].nivel, 'alta'); assert.match(rep[0].texto, /1 item\(ns\)/);
+  const dois = G.organizar({ campanhas: [camp({ id: 'a', inicio: '2026-12-16', fim: '2026-12-17', itens: [{ b: '2' }] }), camp({ id: 'b', inicio: '2026-12-16', fim: '2026-12-17', itens: [{ b: '2' }] })], hoje: HOJE });
+  assert.ok(!dois.some(x => x.titulo === 'Item repetido'), 'dois rascunhos juntos ainda não são conflito');
+  assert.ok(!G.organizar({ campanhas: [a, camp({ id: 'c', status: 'publicada', inicio: '2026-12-25', fim: '2026-12-26', itens: [{ b: '2' }] })], hoje: HOJE }).some(x => x.titulo === 'Item repetido'), 'períodos que não se cruzam não repetem');
+  assert.equal(rep[0].id, 'a');
+});
+
+test('propor: monta a rotina da semana, só com preço acima do piso, terminando em ,90, sem medicamento e sem item sem custo', () => {
+  const a = analise(), r = G.propor({ loja: 'M', a, campanhas: [], hoje: HOJE, estoqueEm: '2026-12-13' });
+  assert.equal(r.bloqueio, null);
+  const tipos = r.propostas.map(p => p.tipo + ' ' + p.inicio + '/' + p.fim);
+  assert.ok(tipos.includes('Segunda do Bebê 2026-12-14/2026-12-14'), tipos.join('; '));
+  assert.ok(tipos.includes('Dias do Leite 2026-12-15/2026-12-16'), 'terça e quarta viram uma campanha só');
+  assert.ok(r.propostas.every(p => p.inicio >= '2026-12-14' && p.fim <= '2026-12-20'), 'só os próximos 7 dias, sem repetir a segunda seguinte');
+  const todos = r.propostas.flatMap(p => p.linhas);
+  assert.ok(todos.length > 10);
+  todos.forEach(l => {
+    const regra = P.REGRAS[r.propostas.find(p => p.linhas.includes(l)).regra];
+    assert.ok(l.por >= l.custo / (1 - regra.margemMin) - 0.005, `${l.desc}: ${l.por} não fura o piso`); assert.ok(Math.abs((l.por * 100) % 100 - 90) < 0.01, `${l.desc}: ${l.por} termina em ,90`);
+    assert.ok(l.por < l.de, 'é desconto de verdade'); assert.ok(l.custo > 0, 'sem custo não entra');
+  });
+  assert.ok(!todos.some(l => /PARACETAMOL|DIPIRONA|XAROPE/.test(l.desc)), 'medicamento e saúde não entram');
+  assert.ok(!todos.some(l => /SEM CUSTO/.test(l.desc)));
+  const bebe = r.propostas.find(p => p.tipo === 'Segunda do Bebê');
+  assert.ok(bebe.linhas.every(l => ['Bebê', 'Leite e fórmulas'].includes(l.cat)), 'só as categorias da campanha');
+  assert.ok(bebe.linhas.length <= 12 && bebe.totais.itens === bebe.linhas.length && bebe.totais.abaixoDoPiso === 0);
+  assert.ok(r.propostas.every(p => !('status' in p) && !('id' in p && /publicada|aprovada/.test(p.id))), 'o agente não define status: o rascunho é montado pela tela');
+  r.propostas.forEach((x, i) => r.propostas.slice(i + 1).forEach(y => { if (x.inicio <= y.fim && y.inicio <= x.fim) { const bx = new Set(x.linhas.map(l => l.b)); assert.ok(!y.linhas.some(l => bx.has(l.b)), `${x.nome} e ${y.nome} caem no mesmo dia e não podem repetir item`); } }));
+  assert.ok(r.propostas.filter(p => p.tipo === 'Perfumaria & Cuidado Barato' || p.tipo === 'Fim de Semana da Limpeza').length === 2, 'sábado tem duas campanhas, cada uma com os seus itens');
+});
+
+test('propor: não repete campanha da rotina que já existe, nem item de campanha aprovada ou publicada no período', () => {
+  const a = analise(), ja = camp({ id: 'ja', nome: 'Bebê da semana', tipo: 'Segunda do Bebê', inicio: '2026-12-14', fim: '2026-12-14', status: 'rascunho' });
+  let r = G.propor({ loja: 'M', a, campanhas: [ja], hoje: HOJE, estoqueEm: '2026-12-13' });
+  assert.ok(!r.propostas.some(p => p.tipo === 'Segunda do Bebê'), 'já existe um rascunho para a segunda'); assert.deepEqual(r.jaCobertos.map(c => c.tipo), ['Segunda do Bebê']);
+  assert.equal(r.jaCobertos[0].nome, 'Bebê da semana');
+  const usados = a.items.filter(i => /BABYSEC|HUGGIES/.test(i.desc)).map(i => ({ b: i.barras, d: i.desc }));
+  r = G.propor({ loja: 'M', a, campanhas: [camp({ tipo: 'Corta Preço', status: 'publicada', inicio: '2026-12-13', fim: '2026-12-20', itens: usados })], hoje: HOJE, estoqueEm: '2026-12-13' });
+  const bebe = r.propostas.find(p => p.tipo === 'Segunda do Bebê');
+  assert.ok(bebe && !bebe.linhas.some(l => /BABYSEC|HUGGIES/.test(l.desc)), 'itens de campanha publicada no mesmo período ficam de fora');
+  r = G.propor({ loja: 'M', a, campanhas: [camp({ tipo: 'Corta Preço', status: 'encerrada', inicio: '2026-12-13', fim: '2026-12-20', itens: usados })], hoje: HOJE, estoqueEm: '2026-12-13' });
+  assert.ok(r.propostas.find(p => p.tipo === 'Segunda do Bebê').linhas.some(l => /BABYSEC|HUGGIES/.test(l.desc)), 'campanha encerrada não ocupa item');
+});
+
+test('propor: bloqueia sem base, sem estoque ou com estoque velho; avisa quando poucos itens cumprem o piso', () => {
+  const a = analise(), p = o => G.propor(Object.assign({ loja: 'M', a, campanhas: [], hoje: HOJE, estoqueEm: '2026-12-13' }, o));
+  assert.match(p({ a: null }).bloqueio, /importe os arquivos/); assert.match(p({ estoqueEm: '' }).bloqueio, /Sem estoque importado/);
+  assert.match(p({ estoqueEm: '2026-11-20' }).bloqueio, /23 dias/); assert.deepEqual(p({ estoqueEm: '2026-11-20' }).propostas, []);
+  assert.equal(p({ estoqueEm: '2026-12-08' }).bloqueio, null, '5 dias ainda propõe (com aviso nas fontes)');
+  const poucas = P.analyze({ items: itens().filter(i => !/FRALDA|LENCO|MAMADEIRA|POMADA|LEITE|FORMULA|MUCILON/.test(i.desc)), ref: '2026-12-12' });
+  const r = G.propor({ loja: 'M', a: poucas, campanhas: [], hoje: HOJE, estoqueEm: '2026-12-13' });
+  assert.ok(r.semItens.some(s => s.tipo === 'Segunda do Bebê' && /Nenhum item/.test(s.motivo)), JSON.stringify(r.semItens));
+});
+
+test('propor: loja sem rotina própria só ganha a queima de estoque, e só quando há estoque encalhado', () => {
+  const a = analise(), r = G.propor({ loja: 'X', a, campanhas: [], hoje: HOJE, estoqueEm: '2026-12-13' });
+  assert.deepEqual(r.propostas.map(p => p.tipo), ['Queima de estoque']);
+  const q = r.propostas[0]; assert.equal(q.inicio, '2026-12-14'); assert.equal(q.fim, '2026-12-20'); assert.match(q.motivo, /encalhado/);
+  assert.ok(q.linhas.every(l => ['parado', 'queima'].includes(l.papel)) && q.linhas.length >= 3);
+  assert.ok(q.linhas.every(l => l.por >= l.custo / (1 - P.REGRAS.queima.margemMin) - 0.005), 'a queima também respeita o piso da regra dela');
+  const ja = G.propor({ loja: 'X', a, campanhas: [camp({ tipo: 'Queima de estoque', inicio: '2026-12-10', fim: '2026-12-30' })], hoje: HOJE, estoqueEm: '2026-12-13' });
+  assert.deepEqual(ja.propostas, [], 'já existe uma queima vigente');
+});
+
+test('plano e tela: junta fontes, organização e propostas; a tela escapa o que vem da base e liga os botões certos', () => {
+  const a = analise(), data = { estoqueEm: '2026-12-13', cobertura: { inicio: '2026-09-01', fim: '2026-12-12' }, campanhas: [camp({ nome: '<img src=x onerror=alert(1)>', status: 'publicada', inicio: '2026-12-01', fim: '2026-12-10', id: 'c-x' })] };
+  const pl = G.plano({ loja: 'M', data, a, hoje: HOJE, now: new Date('2026-12-13T12:00:00Z') });
+  assert.equal(pl.resumo.alta, 1); assert.ok(pl.resumo.propostas >= 4); assert.equal(pl.regras.length, G.REGRAS_FIXAS.length); assert.ok(pl.regras.some(r => /Nunca aprova nem publica/.test(r)));
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const html = G.html(pl, { banner: (i, t, s) => `<h3>${esc(t)}</h3>`, esc, brl: v => 'R$ ' + v.toFixed(2).replace('.', ',') });
+  assert.ok(!html.includes('<img src=x'), 'nome de campanha malicioso é escapado'); assert.ok(html.includes('&lt;img src=x'));
+  assert.match(html, /data-ag-abrir="c-x"/); assert.match(html, /data-ag-montar="0"/); assert.match(html, /Regras que o agente segue/);
+  assert.match(html, /não uma previsão|não é uma previsão/, 'a tela diz que a base de unidades não é previsão de venda');
+  const vazio = G.plano({ loja: 'M', data: { estoqueEm: '', cobertura: null, campanhas: [] }, a: null, hoje: HOJE });
+  const h2 = G.html(vazio, { banner: (i, t) => t, esc, brl: v => v }); assert.match(h2, /importe os arquivos/); assert.ok(!/data-ag-montar/.test(h2), 'sem base não há botão de montar');
+});

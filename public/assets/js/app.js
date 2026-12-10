@@ -249,7 +249,7 @@
     semana: () => [["entrada", "Entrada dos números"], ["analise", "Análise e PowerPoint"]],
     autoridade: () => [["painel", "Painel de autoridade"], ["entrada", "Entrada dos números"]],
     comercial: () => [["carteira", "Carteira atual"], ["funil", "Funil de vendas"], ["novos", "Clientes novos"], ["mapa", "Mapa"], ["contratos", "Contratos"]],
-    promocoes: () => [["", "Visão geral"], ["candidatos", "Candidatos"], ["campanha", "Montar campanha"], ["campanhas", "Campanhas"], ["resultado", "Resultado"], ["analise", "Análise completa"], ["importar", "Importar"]],
+    promocoes: () => [["", "Visão geral"], ["agente", "Agente"], ["candidatos", "Candidatos"], ["campanha", "Montar campanha"], ["campanhas", "Campanhas"], ["resultado", "Resultado"], ["analise", "Análise completa"], ["importar", "Importar"]],
     cerebro: () => [["", "Hoje"], ["clientes", "Clientes"], ["radar", "Radar"], ["agentes", "Agentes 3D"], ["servicos", "Serviços 3D"], ["conexoes", "Conexões"], ["memoria", "Memória"], ["regras", "Como pensa"]],
     inteligencia: () => CLIENTS.filter(c => has(c, "promocoes")).map(c => [c.id, c.name]),
     artes: () => CLIENTS.filter(c => has(c, "redes") || has(c, "criativos")).map(c => [c.id, c.name]),
