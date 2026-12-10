@@ -38,12 +38,12 @@ test('opens an authenticated page in place, downloads only the official export a
   const page={
     goto:async u=>{url=u;events.push('goto');},url:()=>url,
     getByText:()=>({waitFor:async()=>{},textContent:async()=>n+' produtos · página 1 de 2 ·'}),
-    getByRole:()=>({waitFor:async()=>{},click:async()=>events.push('export')}),
+    getByRole:(_,q)=>({waitFor:async()=>{},getAttribute:async()=> 'true',click:async()=>events.push('export')}),
     waitForEvent:async()=>dl,
   };
   const snapshot=await lerRotor(page,dia,{now:()=>new Date(instant),lerPlanilha:async()=>fixture()});
   assert.equal(snapshot.coletadoEm,instant);
-  assert.deepEqual(events,['goto','export','delete']);
+  assert.deepEqual(events,['goto','export','delete','goto','export','delete']);
   dl.url=()=> 'https://different.example/export.xlsx';
   let workbookRead=false;
   await assert.rejects(lerRotor(page,dia,{lerPlanilha:async()=>{workbookRead=true;return fixture();}}),
@@ -87,4 +87,20 @@ test('failed catalogue does not block the two verified sales writes or cause a r
     'https://app7-eight.vercel.app/api/coletavendas?acao=rotor',
     'https://app7-eight.vercel.app/api/coletavendas?acao=redeploy&dia='+dia,
   ]);
+});
+
+test('custos e preços vêm da exportação local; Minas só é referência em EAN único',()=>{
+  const {unpack,project}=require('../lib/rotor-inventario');
+  const farma=fixture(), minas=fixture();
+  farma[1][12]=null; minas[1][12]=7.12; minas[1][10]=23;
+  farma[2][12]=14.06;minas[2][12]=86.50;
+  farma[3][12]=null;minas[3][1]='Outra apresentação';minas[3][12]=7;
+  const snap=preparar(farma,n,dia,instant,{grid:minas,contagem:n});
+  const inv=unpack(snap.inventarioCompactado,snap.linhas);
+  assert.equal(project(inv[0],'M').precoVenda,23);
+  assert.equal(project(inv[0],'F').custoUltimaEntrada,7.12);
+  assert.equal(project(inv[0],'F').custoOrigem,'minas-referencia');
+  assert.equal(project(inv[1],'F').custoUltimaEntrada,14.06);
+  assert.equal(project(inv[1],'M').custoUltimaEntrada,86.5);
+  assert.equal(project(inv[2],'F').custoUltimaEntrada,null);
 });
