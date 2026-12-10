@@ -25,8 +25,11 @@ test('não calcula rascunho sem coleta ou com coleta desatualizada',()=>{
 });
 test('cruza somente EANs elegíveis no Postgres e projeta estoque por filial',{skip:!process.env.PG_TEST_URL},async t=>{
   const {Pg}=require('../lib/rotor-cloud'), {PgDriver}=require('../lib/pg-driver');
-  const driver=new PgDriver(process.env.PG_TEST_URL), back=new Pg(driver), dia='2098-10-22';
-  t.after(async()=>{await driver.pool.query('DELETE FROM n7.rotor_estoque_dia WHERE dia=$1',[dia]);await driver.pool.end();});
+  const driver=new PgDriver(process.env.PG_TEST_URL), dia='2098-10-22';
+  // Use uma tabela exclusiva para não disputar a última coleta com outros testes em paralelo.
+  const tabela='n7.rotor_rascunho_teste', pool={query:(sql,args)=>driver.pool.query(sql.replaceAll('rotor_estoque_dia','rotor_rascunho_teste'),args)};
+  const back=new Pg({pool});
+  t.after(async()=>{await driver.pool.query('DROP TABLE IF EXISTS '+tabela);await driver.close();});
   await back.salvar({dia,coletadoEm:'2098-10-23T01:00:00.000Z',linhas:2,
     lojas:{M:{prior:[{ean:item.ean}]},F:{prior:[]}},inventario:[
       [item.ean,item.nome,item.categoria,8,4,0,40,30,16],
