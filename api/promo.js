@@ -7,6 +7,7 @@
 const { getRepo } = require('../lib/db');
 const P = require('../lib/promo-store');
 const R = require('../lib/rotor-cloud');
+const I = require('../lib/rotor-inventario');
 const { send, readJson, query, sameSiteRequest, handle } = require('../lib/http');
 const { authUser } = require('../lib/guard');
 
@@ -16,6 +17,11 @@ module.exports = handle(async (req, res) => {
   if (user.trocar) return send(res, 403, { error: 'trocar_senha' });
   const repo = getRepo(), q = query(req);
   if (req.method === 'GET') {
+    if(q.acao==='estoque-rotor'){
+      if(!['M','F'].includes(q.loja))return send(res,400,{error:'Selecione uma das duas farmácias.'});
+      await P.needLoja(repo,user,q.loja);
+      return send(res,200,await R.backend().lerEstoque(q.loja,I.options(q)),{'Cache-Control':'no-store'});
+    }
     if(q.acao==='rotor'){
       if(!['M','F'].includes(q.loja))return send(res,400,{error:'Selecione uma das duas farmácias.'});
       await P.needLoja(repo,user,q.loja);
