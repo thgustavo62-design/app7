@@ -43,7 +43,7 @@
     if (!['M','F'].includes(loja)) throw Error('Selecione Minas Farma ou Farma e Farma.');
     const counts = new Map();
     rows.forEach(x => counts.set(x.ean, (counts.get(x.ean) || 0) + 1));
-    const prior = [], revisao = [], categorias = new Map();
+    const prior = [], revisao = [], atrair = [], ruptura = [], categorias = new Map();
     let faltaCadastro=0, semVendaMedida=0, ambiguos=0, comSaldo=0;
     for (const x of rows) {
       const saldo = x[loja], cat = norm(x.categoria);
@@ -51,8 +51,15 @@
       comSaldo++;
       if (counts.get(x.ean) !== 1) { ambiguos++; continue; }
       if (!Number.isSafeInteger(x.rede) || x.rede < 0) { semVendaMedida++; continue; }
+      const fiscalOk=permitidas.has(cat) && !x.ms && x.tarja==='sem tarja' && x.controle==='sem controle' && x.receita==='nao';
+      const categoria=fiscalOk?x.categoria:categoriaRevisao(x);
+      if(categoria && x.rede>=12 && x.nome.length<=180 && !/[\x00-\x1f\x7f]/.test(x.nome)){
+        const item={ean:x.ean,nome:x.nome,categoria,saldo,rede:x.rede,conferir:!fiscalOk};
+        if(saldo>=4) atrair.push(item);
+        if(saldo<=3) ruptura.push(item);
+      }
       if (x.rede > 0 && saldo < Math.max(6, x.rede * 3)) continue;
-      if (!permitidas.has(cat) || x.ms || x.tarja !== 'sem tarja' || x.controle !== 'sem controle' || x.receita !== 'nao') {
+      if (!fiscalOk) {
         faltaCadastro++;
         const categoria = categoriaRevisao(x);
         if(categoria && x.nome.length<=180 && !/[\x00-\x1f\x7f]/.test(x.nome)) revisao.push({ean:x.ean,nome:x.nome,categoria,saldo,rede:x.rede});
@@ -71,7 +78,10 @@
     }
     prior.sort(ordemEstoque);
     revisao.sort(ordemEstoque);
-    return {prior,comSaldo,revisao:revisao.slice(0,60),totalRevisao:revisao.length,categorias:[...categorias.values()].sort((a,b)=>b.unidades-a.unidades),faltaCadastro,semVendaMedida,ambiguos};
+    atrair.sort((a,b)=>b.rede-a.rede || b.saldo-a.saldo || a.ean.localeCompare(b.ean));
+    ruptura.sort((a,b)=>a.saldo-b.saldo || b.rede-a.rede || a.ean.localeCompare(b.ean));
+    const sinais=Object.fromEntries(Object.entries({atrair,ruptura}).map(([k,lista])=>[k,{total:lista.length,itens:lista.slice(0,80)}]));
+    return {prior,sinais,comSaldo,revisao:revisao.slice(0,60),totalRevisao:revisao.length,categorias:[...categorias.values()].sort((a,b)=>b.unidades-a.unidades),faltaCadastro,semVendaMedida,ambiguos};
   }
   const brl = n => n == null ? '—' : n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   const inteiro = n => n.toLocaleString('pt-BR');
@@ -96,14 +106,41 @@
         ![d.faltaCadastro,d.semVendaMedida,d.ambiguos].every(inteiroValido)) throw Error('Coleta em formato indisponível.');
     return s;
   }
-  function resultados(host,data,cat) {
-    const p = data.prior.filter(x => !cat || x.categoria === cat);
-    const table = (cols,lines) => '<div class="table-wrap"><table><thead><tr>'+cols.map(x=>'<th>'+escap(x)+'</th>').join('')+'</tr></thead><tbody>'+lines.join('')+'</tbody></table></div>';
-    const tr = vals => '<tr>'+vals.map(x=>'<td>'+escap(x)+'</td>').join('')+'</tr>';
-    host.innerHTML = (p.length ? table(['Produto / EAN','Saldo nesta loja','Rede em 90 dias','Preço atual','Piso de 10%*','Próximo teste'],p.slice(0,60).map(x=>tr([
-      x.nome+' · '+x.ean,inteiro(x.saldo),inteiro(x.rede),brl(x.atual),x.piso==null?'Sem custo de última entrada':brl(x.piso)+(x.margem===false?' · preço atual abaixo do piso':''),x.recomendacao
-    ]))) : '<p class="notice info">Nenhum candidato elegível neste recorte da coleta.</p>')+
-    (p.length > 60 ? '<p class="src">Mostrando 60 dos '+inteiro(p.length)+' candidatos. Selecione uma categoria para focar.</p>' : '');
+  const modos = [
+    ['queima','Queima','Saldo parado ou excedente: inclua na revisão, não na campanha, quando o cadastro não estiver conferido.'],
+    ['atrair','Atrair','Itens com 12 ou mais unidades vendidas na rede em 90 dias e pelo menos 4 em estoque nesta loja. O giro não é da filial.'],
+    ['margem','Margem','Dentro dos candidatos de Queima, mostra os que têm preço atual acima do piso de 10%, calculado pelo último custo.'],
+    ['ruptura','Ruptura','Até 3 unidades nesta loja e 12 ou mais vendidas na rede em 90 dias. É um alerta de saldo baixo, não uma previsão de ruptura.'],
+    ['semCusto','Sem custo','Candidatos de Queima sem custo de última entrada. Não há preço sugerido.'],
+    ['semDesconto','Sem desconto real','Candidatos de Queima com preço atual igual ou abaixo do piso de margem.'],
+    ['revisao','Estoque para revisar','Estoque com cadastro a conferir. A categoria pode ser provável; não há sugestão de preço nem inclusão em campanha.']
+  ];
+  function modoDados(data,modo) {
+    const revisao=Array.isArray(data.revisao)?data.revisao.map(x=>({...x,conferir:true})):[];
+    if(modo==='atrair'||modo==='ruptura') {
+      const s=data.sinais?.[modo];
+      return s&&Array.isArray(s.itens)?{linhas:s.itens,total:s.total}:{linhas:[],total:null};
+    }
+    if(modo==='revisao')return {linhas:revisao,total:data.totalRevisao??null};
+    const prior=data.prior||[];
+    if(modo==='queima')return {linhas:[...prior,...revisao],total:(data.totalCandidatos??prior.length)+(data.totalRevisao??0)};
+    const filtro={margem:x=>x.piso!=null&&x.atual>x.piso,semCusto:x=>x.piso==null,semDesconto:x=>x.piso!=null&&x.atual!=null&&x.atual<=x.piso}[modo];
+    const linhas=filtro?prior.filter(filtro):[];
+    return {linhas,total:linhas.length};
+  }
+  function resultados(host,data,modo,cat,termo) {
+    const {linhas,total}=modoDados(data,modo);
+    const desc=modos.find(x=>x[0]===modo)?.[2]||'';
+    const h='<p class="src">'+escap(desc)+'</p>';
+    if(total===null){host.innerHTML=h+'<p class="notice info">Este filtro precisa de uma nova coleta. O estoque já salvo continua disponível em Queima e Estoque para revisar.</p>';return;}
+    const itens=linhas.filter(x=>(!cat||norm(x.categoria)===cat)&&(!termo||norm(x.nome+' '+x.ean).includes(termo)));
+    if(!itens.length){host.innerHTML=h+'<p class="notice info">'+(cat||termo?'Nenhum item do recorte retornado combina com a busca.':'Nenhum item atende aos critérios deste filtro na coleta.')+'</p>';return;}
+    const cols=['Produto / EAN','Categoria','Saldo nesta loja','Rede em 90 dias','Preço atual','Piso de 10%','Leitura'];
+    const rows=itens.slice(0,60).map(x=>[x.nome+' · '+x.ean,x.categoria,inteiro(x.saldo),inteiro(x.rede),brl(x.atual),brl(x.piso),
+      x.conferir?'Conferir cadastro; sem sugestão de oferta':(x.recomendacao||'Sinal de estoque; não é oferta')]
+      .map(v=>'<td>'+escap(v)+'</td>').join('')).map(tr=>'<tr>'+tr+'</tr>').join('');
+    host.innerHTML=h+'<div class="table-wrap"><table><thead><tr>'+cols.map(x=>'<th>'+escap(x)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
+      '<p class="src">'+inteiro(Math.min(60,itens.length))+' exibidos'+(total>linhas.length?' · '+inteiro(total)+' na coleta; a busca se aplica ao recorte carregado.':'.')+'</p>';
   }
   function mount(host,loja,helpers) {
     if (!host) return;
@@ -117,18 +154,18 @@
     function pintar(reg) {
       const r=reg.dados;
       const total=r.totalCandidatos ?? r.prior.length;
-      status.textContent=reg.origem+' · '+dataColeta.format(new Date(reg.coletadoEm))+' (Brasília) · '+inteiro(reg.linhas)+' produtos no catálogo · '+inteiro(total)+(total===1?' candidato.':' candidatos.')+' Não é estoque ao vivo.';
-      const revisao=Array.isArray(r.revisao)?r.revisao:[];
-      const revisaoHtml=revisao.length ? '<details open><summary>Estoque para revisar · '+inteiro(r.totalRevisao)+' itens</summary><p class="src">Categoria provável pelo nome. Confira o cadastro e a elegibilidade antes de considerar promoção. Esta lista não sugere preço nem adiciona à campanha.</p><div class="table-wrap"><table><thead><tr><th>Produto / EAN</th><th>Categoria provável</th><th>Saldo nesta loja</th><th>Rede em 90 dias</th></tr></thead><tbody>'+revisao.map(x=>'<tr>'+[x.nome+' · '+x.ean,x.categoria,inteiro(x.saldo),inteiro(x.rede)].map(y=>'<td>'+escap(y)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(r.totalRevisao>revisao.length?'<p class="src">Mostrando os '+inteiro(revisao.length)+' itens prioritários.</p>':'')+'</details>' : '';
+      status.textContent=reg.origem+' · '+dataColeta.format(new Date(reg.coletadoEm))+' (Brasília) · '+inteiro(reg.linhas)+' produtos no catálogo · '+inteiro(total)+(total===1?' candidato com cadastro conferido.':' candidatos com cadastro conferido.')+' Não é estoque ao vivo.';
+      const cats = new Map(modos.flatMap(([m])=>modoDados(r,m).linhas).map(x=>[norm(x.categoria),x.categoria]));
       body.innerHTML=(vencida(reg.coletadoEm) ? '<p class="notice info"><b>Coleta desatualizada:</b> mais de '+LIMITE_HORAS+' horas. Confirme o saldo e os preços no Extra Farma antes de agir.</p>' : '')+
-        '<p class="src">O contador de 90 dias é da <b>rede</b>, não da loja. O saldo é da loja selecionada. Comece por itens com zero venda na rede; não trate os demais como zero na filial.</p>'+
-        '<p class="src">* Piso bruto = custo da última entrada ÷ 0,90, arredondado para cima. Não é oferta: confira custo, validade e saldo antes de aprovar. Estoque sem custo ou cadastro incompleto não autoriza preço.</p>'+
-        (Number.isSafeInteger(r.comSaldo)?'<p class="src">'+inteiro(r.comSaldo)+' produtos com saldo positivo nesta loja.</p>':'')+
-        '<p class="src">Fora da sugestão: '+inteiro(r.faltaCadastro)+' itens de categoria/cadastro não elegível; '+inteiro(r.semVendaMedida)+' sem giro medido; '+inteiro(r.ambiguos)+' com EAN repetido.</p>'+
-        (r.categorias.length ? '<p class="src">Categorias: '+r.categorias.map(x=>escap(x.nome)+': '+inteiro(x.itens)+' itens · '+inteiro(x.unidades)+' un.').join(' | ')+'</p>' : '')+
-        '<label>Categoria <select data-rotor-cat><option value="">Todas as elegíveis</option>'+r.categorias.map(x=>'<option>'+escap(x.nome)+'</option>').join('')+'</select></label><div data-rotor-result></div>'+revisaoHtml;
-      const cat=body.querySelector('[data-rotor-cat]'), out=body.querySelector('[data-rotor-result]');
-      cat.onchange=()=>resultados(out,r,cat.value);resultados(out,r,'');
+        (Number.isSafeInteger(r.comSaldo)?'<p><b>'+inteiro(r.comSaldo)+'</b> produtos com saldo positivo nesta loja.</p>':'')+
+        '<p class="src">Saldo da loja selecionada. Vendas dos últimos 90 dias são da rede inteira. O piso usa o custo da última entrada; os sinais não aprovam nem publicam ofertas.</p>'+
+        '<div class="toolbar"><label>Filtro <select data-rotor-modo>'+modos.map(([key,label])=>{const m=modoDados(r,key);return '<option value="'+key+'">'+escap(label)+(m.total===null?' · aguardando coleta':' · '+inteiro(m.total))+'</option>';}).join('')+'</select></label> '+
+        '<label>Categoria <select data-rotor-cat><option value="">Todas as categorias</option>'+[...cats].sort().map(([key,nome])=>'<option value="'+escap(key)+'">'+escap(nome)+'</option>').join('')+'</select></label> '+
+        '<label>Buscar <input data-rotor-q type="search" placeholder="Produto ou EAN"></label></div><div data-rotor-result></div>';
+      const m=body.querySelector('[data-rotor-modo]'), cat=body.querySelector('[data-rotor-cat]'), q=body.querySelector('[data-rotor-q]'), out=body.querySelector('[data-rotor-result]');
+      const atualizarLista=()=>resultados(out,r,m.value||'queima',cat.value,norm(q.value));
+      m.onchange=cat.onchange=q.oninput=atualizarLista;
+      atualizarLista();
     }
     async function carregar() {
       atualizar.disabled=true;
@@ -154,5 +191,5 @@
     carregar();
   }
   root.N7Rotor = {catalogo,rotor,mount};
-  if(typeof module==='object') module.exports={catalogo,rotor,mount,consultar,vencida};
+  if(typeof module==='object') module.exports={catalogo,rotor,mount,consultar,vencida,modoDados};
 })(typeof window === 'undefined' ? globalThis : window);

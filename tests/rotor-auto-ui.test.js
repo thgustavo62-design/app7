@@ -65,3 +65,16 @@ test('separa estoque a revisar, sem recomendar medicamento ou preço',()=>{
   assert.deepEqual(r.revisao,[{ean:item.ean,nome:item.nome,categoria:'Higiene',saldo:8,rede:0}]);
   assert.equal(rotor([item,med,registrado],'F').revisao.length,0);
 });
+
+test('liga os filtros ao saldo por loja sem estimar vendas da filial',()=>{
+  const {rotor,modoDados}=require('../public/assets/js/rotor-promocoes');
+  const item={ean:'1234567890123',nome:'Fralda descartável infantil',categoria:'',ms:'',tarja:'',controle:'',receita:'',rede:24,M:8,F:2};
+  const m=rotor([item],'M'), f=rotor([item],'F');
+  assert.equal(modoDados(m,'atrair').linhas[0].saldo,8);
+  assert.equal(modoDados(m,'atrair').linhas[0].rede,24);
+  assert.equal(modoDados(m,'atrair').linhas[0].conferir,true);
+  assert.equal(modoDados(f,'ruptura').linhas[0].saldo,2);
+  assert.equal(modoDados(f,'atrair').total,0);
+  assert.equal(modoDados({prior:[]},'atrair').total,null);
+  assert.equal(modoDados({prior:[],revisao:[item],totalRevisao:1},'queima').linhas[0].conferir,true);
+});
