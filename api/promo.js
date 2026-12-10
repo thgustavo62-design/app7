@@ -10,6 +10,7 @@ const R = require('../lib/rotor-cloud');
 const I = require('../lib/rotor-inventario');
 const D = require('../lib/rotor-rascunho');
 const A = require('../lib/rotor-analise');
+const V = require('../lib/coleta-vendas');
 const { send, readJson, query, sameSiteRequest, handle } = require('../lib/http');
 const { authUser } = require('../lib/guard');
 
@@ -27,7 +28,10 @@ module.exports = handle(async (req, res) => {
     if(q.acao==='agente'){
       if(!['M','F'].includes(q.loja))return send(res,400,{error:'Selecione uma das duas farmácias.'});
       await P.needLoja(repo,user,q.loja);
-      return send(res,200,A.resposta(await R.backend().inventarioCompleto(q.loja),q.loja),{'Cache-Control':'no-store'});
+      const inv=await R.backend().inventarioCompleto(q.loja);
+      let vendas=null;                                              /* venda real da loja (fechamentos diários); sem ela o agente usa só o giro da rede */
+      try{const id=Number(Object.keys(V.MARCAS).find(k=>V.MARCAS[k]===q.loja)),de=new Date(Date.now()-90*86400000).toISOString().slice(0,10);vendas=await V.backend().produtosAgregados(id,{desde:de});}catch(e){vendas=null;}
+      return send(res,200,A.resposta(inv,q.loja,Date.now(),vendas),{'Cache-Control':'no-store'});
     }
     if(q.acao==='estoque-rotor'){
       if(!['M','F'].includes(q.loja))return send(res,400,{error:'Selecione uma das duas farmácias.'});

@@ -83,3 +83,62 @@ test('resposta: sem coleta fica indisponível; coleta com mais de 36 horas é ma
   assert.equal(resposta({ coletadoEm: '2026-12-08T22:00:00Z', linhas: 10, rows: rows(), relatorio: prior }, 'M', agora).desatualizada, true);
   assert.equal(resposta({ coletadoEm: '2026-12-10T01:00:00Z', linhas: 10, rows: [], relatorio: prior }, 'M', agora).analise.totais.itensComSaldo, 0, 'estoque vazio não quebra');
 });
+
+/* ---------- venda real da loja (fechamentos diários) ---------- */
+const { vincular } = require('../lib/rotor-analise');
+const dias = n => Array.from({ length: n }, (_, i) => '2026-12-' + String(i + 1).padStart(2, '0'));
+const vendasDe = (n, produtos) => ({ dias: dias(n), totalCentavos: produtos.reduce((t, p) => t + p.centavos, 0), produtos });
+const venda = (codigo, nome, unidades, centavos) => ({ codigo, nome, unidades, centavos, dias: 1 });
+const prods = () => [
+  venda('1000000000001', 'SHAMPOO CAMPEAO 400ML', 50, 100000),            /* casa pelo código de barras */
+  venda('01000000000002', 'SABONETE LIDER', 30, 15000),                   /* código com zero à esquerda: casa igual */
+  venda('ZZ-77', 'esmalte  encalhado', 2, 2400),                           /* código desconhecido, mas a descrição bate (sem acento e com espaços) */
+  venda('9999', 'PRODUTO FANTASMA', 10, 5000)                              /* não existe no estoque */
+];
+
+test('casamento: por código de barras (sem zeros à esquerda), depois por descrição única; o que não casa é listado', () => {
+  const todos = [{ ean: '1000000000001', nome: 'SHAMPOO CAMPEAO 400ML' }, { ean: '1000000000002', nome: 'SABONETE LIDER 90G' }, { ean: '1000000000004', nome: 'ESMALTE ENCALHADO' }];
+  const m = vincular(todos, { produtos: prods() });
+  assert.deepEqual([m.porCodigo, m.porDescricao, m.nao.length], [2, 1, 1]); assert.equal(m.nao[0].codigo, '9999');
+  assert.equal(m.centCasado, 117400); assert.equal(m.centTotal, 122400);
+  const dup = vincular([{ ean: '1', nome: 'IGUAL' }, { ean: '2', nome: 'IGUAL' }], { produtos: [venda('X', 'IGUAL', 1, 100)] });
+  assert.equal(dup.casados.size, 0, 'descrição repetida no estoque é ambígua: não casa por chute');
+  const eanDup = vincular([{ ean: '0007', nome: 'A' }, { ean: '7', nome: 'B' }], { produtos: [venda('7', 'C', 1, 100)] });
+  assert.equal(eanDup.casados.size, 0, 'dois itens com o mesmo código (sem zeros): ambíguo');
+});
+
+test('venda da loja com base (10 dias): giro e cobertura reais, curva da loja, ruptura real e o parado que vendeu deixa de ser parado', () => {
+  const a = analisar(rows(), 'M', vendasDe(10, prods())), lr = a.lojaReal, por = Object.fromEntries(a._itens.map(i => [i.ean, i]));
+  assert.equal(lr.ativo, true); assert.equal(lr.usaLoja, true); assert.equal(lr.dias, 10); assert.equal(lr.confianca, 'media');
+  assert.ok(Math.abs(lr.casamento.valorCasadoPct - 117400 / 122400) < 1e-9); assert.equal(lr.casamento.naoCasou, 1);
+  assert.equal(por['1000000000001'].giroLoja, 5); assert.equal(por['1000000000001'].cobLoja, 4, 'saldo 20 contra 5 por dia nesta loja = 4 dias'); assert.equal(por['1000000000001'].abcLoja, 'A');
+  assert.equal(por['1000000000002'].giroLoja, 3); assert.equal(por['1000000000002'].cobLoja, 1); assert.equal(por['1000000000002'].abcLoja, 'B');
+  assert.equal(por['1000000000004'].status, 'ok', 'o esmalte tinha 0 venda de rede, mas vendeu nesta loja: não é parado');
+  assert.equal(a.totais.parados, 0); assert.equal(a.totais.capitalParado, 0, 'o capital parado é recalculado com a venda da loja');
+  assert.equal(por['1000000000002'].status, 'ruptura'); assert.ok(lr.rupturaReal.some(x => x.nome.includes('SABONETE')) && lr.rupturaReal.every(x => ['A', 'B'].includes(x.abc)));
+  assert.equal(lr.topVendidos[0].nome, 'SHAMPOO CAMPEAO 400ML'); assert.equal(lr.topVendidos[0].reais, 1000);
+  assert.deepEqual(lr.naoCasados, [{ codigo: '9999', nome: 'PRODUTO FANTASMA', reais: 50 }]);
+  assert.ok(Math.abs(lr.margemReal - 591 / 1174) < 1e-9, 'margem real = (receita − unidades × último custo) ÷ receita, só do que tem custo'); assert.equal(lr.gmroi, null, 'GMROI só com 14 dias ou mais');
+  assert.ok(a.leituras.some(l => /Margem bruta real/.test(l)));
+  const p = pool(a, prior).find(x => x.ean === '1000000000001'); assert.deepEqual([p.giroLoja, p.cobLoja, p.abcLoja], [5, 4, 'A']);
+});
+
+test('GMROI estimado só com 14 dias ou mais; poucos dias mostram a venda mas não mudam status; casamento baixo desliga tudo', () => {
+  const g = analisar(rows(), 'M', vendasDe(24, prods())).lojaReal;
+  assert.ok(Math.abs(g.gmroi - (591 * 365 / 24) / 407.5) < 1e-6, 'margem anualizada ÷ capital do que vendeu e tem saldo'); assert.equal(g.confianca, 'boa');
+  const curto = analisar(rows(), 'M', vendasDe(3, prods())), por = Object.fromEntries(curto._itens.map(i => [i.ean, i]));
+  assert.equal(curto.lojaReal.ativo, true); assert.equal(curto.lojaReal.usaLoja, false); assert.equal(curto.lojaReal.confianca, 'baixa');
+  assert.equal(por['1000000000004'].status, 'parado', 'com 3 dias de venda, o parado da rede não é desfeito'); assert.equal(por['1000000000001'].giroLoja, 50 / 3);
+  const baixo = analisar(rows(), 'M', vendasDe(10, [venda('9999', 'FANTASMA', 10, 90000), venda('1000000000001', 'SHAMPOO CAMPEAO 400ML', 1, 2000)]));
+  assert.equal(baixo.lojaReal.ativo, false); assert.equal(baixo.lojaReal.motivo, 'casamento-baixo'); assert.equal(baixo.lojaReal.naoCasados[0].codigo, '9999');
+  assert.ok(baixo._itens.every(i => i.giroLoja === undefined), 'sem casamento suficiente nenhum item recebe giro da loja');
+  assert.deepEqual(analisar(rows(), 'M', { dias: [], produtos: [] }).lojaReal, { ativo: false, usaLoja: false, dias: 0, motivo: 'sem-fechamentos' });
+  assert.equal(analisar(rows(), 'M').lojaReal.motivo, 'sem-fechamentos', 'sem vendas coletadas a análise é a de antes');
+});
+
+test('cada loja casa com a própria venda: a venda da Minas nunca vira giro da Farma e Farma', () => {
+  const m = analisar(rows(), 'M', vendasDe(10, prods())), f = analisar(rows(), 'F', vendasDe(10, [venda('1000000000010', 'SO NA OUTRA LOJA', 20, 18000)]));
+  assert.equal(f._itens.find(i => i.ean === '1000000000010').giroLoja, 2);
+  assert.ok(f._itens.filter(i => i.ean !== '1000000000010').every(i => i.giroLoja === undefined));
+  assert.equal(m._itens.find(i => i.ean === '1000000000010'), undefined, 'o item sem saldo na Minas não existe na análise dela');
+});

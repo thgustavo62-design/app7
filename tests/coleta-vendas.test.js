@@ -95,3 +95,17 @@ test('cloud runner só aciona redeploy após as confirmações das duas lojas',a
  const ok=await cloud.enviar({...params,request:async(url,{body})=>{calls.push(url);const s=JSON.parse(body);return Response.json(url.includes('redeploy')?{ok:true,novo:true,dia:params.dia}:{ok:true,gravado:true,loja:s.loja,dia:s.dia});}});
  assert.equal(ok.redeploy,'solicitado');assert.equal(calls.length,3);
 });
+
+test('produtosAgregados: soma só os dias já fechados (depois das 22h) e só linhas de produto, por loja e desde a data',async()=>{
+  const m=new S.Mem(), dia=(d,cap,p,loja=3)=>({loja,dia:d,capturadoEm:cap,totalCentavos:p.reduce((t,x)=>t+x.centavos,0),compras:1,linhas:p.length,unidades:p.reduce((t,x)=>t+x.unidades,0),categorias:[],produtos:p});
+  const A=(u,c)=>({codigo:'001',nome:'Item A',tipo:'produto',unidades:u,centavos:c}), taxa={codigo:'T',nome:'Taxa',tipo:'taxa',unidades:1,centavos:500};
+  await m.salvar(dia('2026-12-07','2026-12-08T01:10:00.000Z',[A(2,2000),taxa]));        /* 22h10 de Brasília: fechado */
+  await m.salvar(dia('2026-12-08','2026-12-08T18:00:00.000Z',[A(9,9000)]));             /* 15h: parcial, não conta */
+  await m.salvar(dia('2026-12-09','2026-12-10T01:30:00.000Z',[A(3,3000)]));
+  await m.salvar(dia('2026-12-09','2026-12-10T01:30:00.000Z',[A(50,50000)],4));         /* outra loja */
+  const r=await m.produtosAgregados(3);
+  assert.deepEqual(r.dias,['2026-12-07','2026-12-09']); assert.equal(r.produtos.length,1); assert.deepEqual([r.produtos[0].unidades,r.produtos[0].centavos],[5,5000]);
+  assert.equal(r.totalCentavos,2500+3000,'o total do fechamento inclui a taxa; a lista de produtos não');
+  const d=await m.produtosAgregados(3,{desde:'2026-12-08'}); assert.deepEqual(d.dias,['2026-12-09']); assert.equal(d.produtos[0].unidades,3);
+  assert.equal((await m.produtosAgregados(4)).produtos[0].unidades,50);
+});

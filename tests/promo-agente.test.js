@@ -189,9 +189,42 @@ test('plano com coleta: fontes sem alarme falso para a base manual, diagnóstico
   const h = { banner: (i, t) => `<h3>${esc(t)}</h3>`, esc, brl: v => 'R$ ' + Number(v).toFixed(2).replace('.', ','), kpi: (t, v, s) => `<div class="kpi">${esc(t)}|${esc(v)}|${esc(s)}</div>` };
   const html = G.html(pl, h);
   ['Diagnóstico do estoque', 'Curva ABC', 'Categorias', 'Listas de trabalho', 'Capital em estoque', 'Excesso certo', 'Margem do sortimento', 'reponha antes de promover', 'Risco de ruptura'].forEach(t => assert.ok(html.includes(t), `a tela mostra: ${t}`));
-  assert.match(html, /Propostas feitas com o estoque coletado automaticamente/); assert.match(html, /giro de 90 dias vem da rede inteira/); assert.match(html, /não os inventa/);
+  assert.match(html, /Propostas feitas com o estoque coletado automaticamente/); assert.match(html, /giro de 90 dias vem da rede inteira/); assert.match(html, /não inventa giro nem lucro por loja/);
   assert.ok(html.includes('SHAMPOO EM RUPTURA'), 'a ruptura aparece como alerta de reposição, não como promoção');
   const prop = pl.agenda.propostas.flatMap(p => p.linhas); assert.ok(!prop.some(l => /EM RUPTURA/.test(l.desc)));
   const semColeta = G.plano({ loja: 'M', data: { estoqueEm: '', cobertura: null, campanhas: [] }, a: null, ro: { loja: 'M', disponivel: false }, hoje: HOJE, now: new Date(agoraC) });
   assert.equal(semColeta.diagnostico, null); assert.equal(semColeta.fontes.find(x => x.id === 'rotor').estado, 'sem'); assert.ok(G.html(semColeta, h).includes('Sem estoque coletado nem importado'));
+});
+
+/* ---------- venda real da loja no agente ---------- */
+const diasV = n => Array.from({ length: n }, (_, i) => '2026-12-' + String(i + 1).padStart(2, '0'));
+const roVenda = (n, produtos) => resposta({ coletadoEm: '2026-12-13T12:00:00Z', linhas: 16, rows: coletaRows(), relatorio: { prior: elegiveis.map(ean => ({ ean })) } }, 'M', agoraC,
+  { dias: diasV(n), totalCentavos: produtos.reduce((t, p) => t + p.centavos, 0), produtos });
+const vp = (codigo, nome, unidades, centavos) => ({ codigo, nome, unidades, centavos, dias: 1 });
+const hh = (() => { const esc = s => String(s).replace(/[&<>"\x27]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "\x27": '&#39;' }[c])); return { banner: (i, t) => `<h3>${esc(t)}</h3>`, esc, brl: v => 'R$ ' + Number(v).toFixed(2).replace('.', ','), kpi: (t, v, s) => `<div class="kpi">${esc(t)}|${esc(v)}|${esc(s)}</div>` }; })();
+
+test('venda real da loja vira o giro do agente: rate60 e receita 60d da loja, só onde a venda casou; o resto fica com a rede', () => {
+  const ro = roVenda(10, [vp('2000000000001', 'FRALDA PAMPERS M', 30, 120000), vp('2000000000011', 'ESMALTE ENCALHADO A', 3, 10500), vp('X1', 'PRODUTO SEM PAR', 2, 1000)]);
+  assert.equal(ro.analise.lojaReal.usaLoja, true);
+  const u = G.universoDaColeta(ro), por = Object.fromEntries(u.itens.map(i => [i.b, i]));
+  assert.equal(por['2000000000001'].giroDaLoja, true); assert.equal(por['2000000000001'].rate60, 3, '30 unidades em 10 dias = 3 por dia nesta loja, e não 90 da rede ÷ 90');
+  assert.equal(por['2000000000001'].v60, 1200 * 60 / 10);
+  assert.equal(por['2000000000011'].papel === 'parado', false, 'o esmalte vendeu nesta loja: deixou de ser parado');
+  assert.equal(por['2000000000002'].giroDaLoja, false); assert.equal(por['2000000000002'].rate60, 80 / 90, 'sem venda casada, mantém o giro da rede');
+  const base = G.universoDaColeta(roDe());
+  assert.equal(base.itens.find(i => i.b === '2000000000001').rate60, 1, 'sem venda da loja nada muda: 90 ÷ 90');
+  const curto = G.universoDaColeta(roVenda(3, [vp('2000000000001', 'FRALDA PAMPERS M', 30, 120000)]));
+  assert.equal(curto.itens.find(i => i.b === '2000000000001').giroDaLoja, false, 'com 3 dias fechados o agente não troca o giro da rede');
+});
+
+test('tela: o painel de venda real mostra dias, casamento e o que ficou sem par; avisa quando não vale e quando não há fechamento', () => {
+  const plano = ro => G.plano({ loja: 'M', data: { estoqueEm: '', cobertura: null, campanhas: [] }, a: null, ro, hoje: HOJE, now: new Date(agoraC) });
+  const ok = G.html(plano(roVenda(10, [vp('2000000000001', 'FRALDA PAMPERS M', 30, 120000), vp('9999', 'PRODUTO <FANTASMA>', 4, 8000)])), hh);
+  ['Venda real desta loja', '10 dia(s) fechado(s)', 'casamento com o estoque', 'Margem bruta real', 'GMROI estimado', 'Mais vendidos', 'Vendidos sem par no estoque', 'PRODUTO &lt;FANTASMA&gt;'].forEach(t => assert.ok(ok.includes(t), 'mostra: ' + t));
+  assert.ok(!ok.includes('PRODUTO <FANTASMA>'), 'o nome vindo da coleta é escapado');
+  assert.match(ok, /Base de 10 dias: confiança média/); assert.match(ok, /o giro desta loja (nos dias fechados|onde a venda casou)/, 'a base das unidades diz que o giro é da loja');
+  const baixo = G.html(plano(roVenda(10, [vp('9999', 'FANTASMA', 10, 90000), vp('2000000000001', 'FRALDA PAMPERS M', 1, 2000)])), hh);
+  assert.match(baixo, /abaixo dos 60% necessários/); assert.match(baixo, /não mistura meia venda da loja/); assert.ok(baixo.includes('Código vendido'));
+  const sem = G.html(plano(roDe()), hh); assert.match(sem, /Ainda não há venda diária fechada/); assert.match(sem, /o giro de 90 dias da rede/);
+  const poucos = G.html(plano(roVenda(3, [vp('2000000000001', 'FRALDA PAMPERS M', 30, 120000)])), hh); assert.match(poucos, /Menos de 7 dias fechados/);
 });

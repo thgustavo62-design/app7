@@ -105,11 +105,16 @@
   }
   const PAPEL_COLETA = { parado: "parado", excesso: "queima", ruptura: "ruptura" };
   function universoDaColeta(ro) {
-    const itens = (ro.pool || []).map(i => ({
-      b: i.ean, desc: i.nome, cat: P().categoria(i.nome), estoque: i.saldo, papel: PAPEL_COLETA[i.status] || (i.abc === "A" ? "isca" : i.abc === "B" ? "giro" : "cauda"),
-      capital: i.capital || 0, v60: (i.receita || 0) * 60 / 90, rate60: (i.rede90 || 0) / 90, custo: i.custo, preco: i.atual, origem: "coleta", abc: i.abc, cobMin: i.cobMin,
+    const lr = (ro.analise && ro.analise.lojaReal) || {}, dl = lr.usaLoja ? Math.max(lr.dias || 0, 1) : 0;
+    const itens = (ro.pool || []).map(i => {
+      const loja = dl && i.giroLoja != null;     /* só usa o giro da loja onde a venda dela casou com o item; no resto fica a venda da rede */
+      const abc = loja ? i.abcLoja : i.abc;
+      return {
+      b: i.ean, desc: i.nome, cat: P().categoria(i.nome), estoque: i.saldo, papel: PAPEL_COLETA[i.status] || (abc === "A" ? "isca" : abc === "B" ? "giro" : "cauda"),
+      capital: i.capital || 0, v60: loja ? (i.receitaLoja || 0) * 60 / dl : (i.receita || 0) * 60 / 90, rate60: loja ? i.giroLoja : (i.rede90 || 0) / 90, giroDaLoja: !!loja, custo: i.custo, preco: i.atual, origem: "coleta", abc, cobMin: i.cobMin,
       sug: id => { const s = i.sug && i.sug[id]; return s && s.ok ? { ok: true, por: s.por, de: s.atual, piso: s.piso, margem: s.margem, desconto: s.desconto, custo: s.custo } : { ok: false }; }
-    }));
+      };
+    });
     const t = (ro.analise && ro.analise.totais) || {};
     return { origem: "coleta", em: diaLocalDe(ro.coletadoEm), itens, encalhados: (t.parados || 0) + (t.excesso || 0), capitalEncalhado: (t.capitalParado || 0) + (t.capitalExcesso || 0) };
   }
@@ -175,7 +180,7 @@
       const esc = escolher(universo, def, def.regra, ocupados);
       if (esc.length < LIMITES.minItens) { base.semItens.push({ tipo: p.tipo, inicio: p.inicio, fim: p.fim, motivo: esc.length ? `Só ${esc.length} item(ns) cumprem o piso de ${Math.round(regra.margemMin * 100)}% sem repetir outra campanha. Pouco para uma campanha.` : `Nenhum item de ${(def.cats || []).join(" e ") || "estoque"} elegível cumpre o piso de ${Math.round(regra.margemMin * 100)}% sem repetir outra campanha.` }); return; }
       const dias = diff(p.inicio, p.fim) + 1;
-      const linhas = esc.map(({ i, s }) => ({ b: i.b, por: s.por, desc: i.desc, cat: i.cat, de: s.de, custo: s.custo, papel: i.papel, margem: s.margem, desconto: s.desconto, estoque: i.estoque, rate60: i.rate60, origem: i.origem }));
+      const linhas = esc.map(({ i, s }) => ({ b: i.b, por: s.por, desc: i.desc, cat: i.cat, de: s.de, custo: s.custo, papel: i.papel, margem: s.margem, desconto: s.desconto, estoque: i.estoque, rate60: i.rate60, origem: i.origem, giroDaLoja: !!i.giroDaLoja }));
       const totais = P().campaignTotals(esc.map(({ i, s }) => ({ item: { custo: s.custo, rate60: i.rate60 }, por: s.por })), regra, dias);
       const motivo = p.extra ? `Há ${universo.encalhados} item(ns) de estoque parado ou encalhado${universo.capitalEncalhado ? " (R$ " + Math.round(universo.capitalEncalhado).toLocaleString("pt-BR") + " em custo)" : ""}. Nenhuma campanha de queima está planejada.` : `Faz parte da rotina da loja (${p.tipo}) e ainda não há campanha para ${dm(p.inicio)}${p.fim !== p.inicio ? "–" + dm(p.fim) : ""}.`;
       base.propostas.push({ id: p.tipo + "|" + p.inicio, nome: `${p.tipo} · ${dm(p.inicio)}${p.fim !== p.inicio ? "–" + dm(p.fim) : ""}`, tipo: p.tipo, regra: def.regra, inicio: p.inicio, fim: p.fim, linhas, totais, motivo,
@@ -202,6 +207,19 @@
   const NIVEL = { alta: ["precisa de você", "st-late"], media: ["atenção", "p1"], info: ["info", ""] };
   const ESTADO = { ok: ["em dia", "st-pub"], velho: ["atenção", "p1"], vencido: ["vencida", "st-late"], sem: ["sem dado", ""] };
   const pct = (v, d = 0) => (v == null ? "—" : (v * 100).toFixed(d).replace(".", ",") + "%");
+  /* venda real da loja (fechamentos diários da coleta), com a taxa de casamento à vista para o dono conferir se o código vendido é o do estoque */
+  function vendaLojaHtml(lr, h) {
+    const { banner, esc, brl } = h, n = x => (x == null ? "—" : Number(x).toLocaleString("pt-BR"));
+    if (!lr || lr.motivo === "sem-fechamentos") return `<div class="panel">${banner("chart", "Venda real desta loja", "fechamentos diários da coleta")}<div class="panel-body"><p class="src">Ainda não há venda diária fechada desta loja na coleta (conta o fechamento das 22h). Enquanto isso o giro usado é o da rede, de 90 dias.</p></div></div>`;
+    const c = lr.casamento || {}, cp = c.valorCasadoPct, por = (a, b) => (a || 0) + " por código · " + (b || 0) + " por descrição";
+    const cab = `<p class="src"><b>${lr.dias} dia(s) fechado(s)</b> (${esc(dm(lr.desde))} a ${esc(dm(lr.ate))}) · venda média de ${brl(lr.receitaDia)} por dia · casamento com o estoque: <b>${pct(cp)}</b> do valor vendido (${por(c.porCodigo, c.porDescricao)}${c.naoCasou ? `, ${c.naoCasou} sem par` : ""}).</p>`;
+    const nc = (lr.naoCasados || []).length ? `<p class="lbl">Vendidos sem par no estoque (maior valor)</p><div class="table-wrap"><table><thead><tr><th>Produto</th><th>Código vendido</th><th class="num">Vendido</th></tr></thead><tbody>${lr.naoCasados.map(x => `<tr><td>${esc(String(x.nome).slice(0, 48))}</td><td>${esc(x.codigo)}</td><td class="num">${brl(x.reais)}</td></tr>`).join("")}</tbody></table></div>` : "";
+    if (!lr.ativo) return `<div class="panel">${banner("chart", "Venda real desta loja", "ainda não vale para a análise")}<div class="panel-body">${cab}<p class="notice">Só ${pct(cp)} do valor vendido casou com um item do estoque, abaixo dos 60% necessários. A análise segue com o giro da rede, e não mistura meia venda da loja. Se o código vendido (coluna "Código vendido") não é o código de barras do estoque, a coleta precisa trazer o código de barras junto.</p>${nc}</div></div>`;
+    const aviso = !lr.usaLoja ? `<p class="notice info">Menos de 7 dias fechados: a venda aparece aqui, mas o diagnóstico ainda usa o giro da rede.</p>` : lr.confianca === "media" ? `<p class="src">Base de ${lr.dias} dias: confiança média. Passa a boa com 21 dias.</p>` : "";
+    const k = `<div class="mrow"><span>Margem bruta real</span><b>${lr.margemReal == null ? "—" : pct(lr.margemReal, 1)}</b></div><div class="mrow"><span>GMROI estimado (anualizado)</span><b>${lr.gmroi == null ? "precisa de 14 dias" : lr.gmroi.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</b></div>`;
+    const tab = (t, l, col) => l && l.length ? `<p class="lbl">${esc(t)}</p><div class="table-wrap"><table><thead><tr><th>Produto</th><th class="num">Unid.</th><th class="num">Vendido</th><th class="num">Saldo</th><th class="num">Cobertura</th></tr></thead><tbody>${l.map(i => `<tr><td>${esc(String(i.nome).slice(0, 48))}<div class="src">curva ${esc(i.abc)} da loja</div></td><td class="num">${n(i.un)}</td><td class="num">${brl(i.reais)}</td><td class="num">${n(i.saldo)}</td><td class="num">${i.cob == null ? (i.saldo > 0 ? "—" : "zerado") : i.cob + " d"}</td></tr>`).join("")}</tbody></table></div>` : "";
+    return `<div class="panel">${banner("chart", "Venda real desta loja", "só desta loja, dos fechamentos diários")}<div class="panel-body">${cab}${aviso}${k}${tab("Ruptura real: A ou B com saldo para 7 dias ou menos", lr.rupturaReal)}${tab("Mais vendidos", lr.topVendidos)}${nc}</div></div>`;
+  }
   function diagnosticoHtml(d, h) {
     const { banner, esc, brl, kpi } = h, t = d.totais, k = kpi || ((a, b, c) => `<div class="mrow"><span>${a}</span><b>${b}</b></div>`);
     const kp = `<div class="kpis">${k("Capital em estoque", brl(t.capitalCusto), `a custo · ${t.itensComSaldo.toLocaleString("pt-BR")} itens com saldo${t.semCusto ? ` · ${t.semCusto} sem custo` : ""}`, "money")}
@@ -219,11 +237,11 @@
       lista("Risco de ruptura em item A ou B: reponha antes de promover", L.ruptura, [["Cobertura mín.", i => i.cobMin + " d"], ["Venda 90d (rede)", i => i.rede90.toLocaleString("pt-BR")]]) +
       lista("Preço em vigor abaixo do último custo", L.abaixoCusto, [["Preço", i => brl(i.atual)], ["Custo", i => brl(i.custo)]]) +
       lista("Margem abaixo de 10% em item A ou B", L.margemBaixa, [["Preço", i => brl(i.atual)], ["Margem", i => pct(i.margem, 1)]]);
-    return `<div class="panel">${banner("chart", "Diagnóstico do estoque", "gestão de categoria, só desta loja")}<div class="panel-body">${kp}<p class="lbl">O que a análise diz</p>${leit}</div></div>
+    return vendaLojaHtml(d.lojaReal, h) + `<div class="panel">${banner("chart", "Diagnóstico do estoque", "gestão de categoria, só desta loja")}<div class="panel-body">${kp}<p class="lbl">O que a análise diz</p>${leit}</div></div>
       <div class="grid g2"><div class="panel">${banner("list", "Curva ABC", "onde está a receita e onde está o capital")}<div class="panel-body">${abc}</div></div>
         <div class="panel">${banner("tag", "Categorias", "as 12 com mais capital")}<div class="panel-body">${cats}</div></div></div>
       <div class="panel">${banner("alert", "Listas de trabalho", "o que conferir primeiro")}<div class="panel-body">${listas || `<p class="src">Nenhuma lista com itens nesta coleta.</p>`}</div></div>
-      <p class="src">Método: o giro de 90 dias vem da rede inteira (as duas lojas), enquanto o estoque é desta loja. Por isso a cobertura é "mínima" (estoque da loja contra a venda de toda a rede): se já passa de ${d.base.excessoDias} dias, o excesso é certo; ruptura é um alerta para conferir. Não há giro nem lucro por loja nesta base, e a análise não os inventa.</p>`;
+      <p class="src">Método: o giro de 90 dias vem da rede inteira (as duas lojas), enquanto o estoque é desta loja. Por isso a cobertura é "mínima" (estoque da loja contra a venda de toda a rede): se já passa de ${d.base.excessoDias} dias, o excesso é certo; ruptura é um alerta para conferir. Quando há venda diária fechada da loja com casamento suficiente (painel acima), giro, cobertura, curva e ruptura passam a ser os da loja; sem isso a análise não inventa giro nem lucro por loja.</p>`;
   }
   function html(pl, h) {
     const { banner, esc, brl } = h, r = pl.resumo, ag = pl.agenda;
@@ -234,7 +252,7 @@
     const org = `<div class="panel">${banner("bell", "Organização", pl.organizar.length ? `${pl.organizar.length} ponto(s)` : "tudo em ordem")}<div class="panel-body">${pl.organizar.length ? pl.organizar.map(o => `<div class="mrow"><span><b>${esc(o.titulo)}</b> <span class="badge ${NIVEL[o.nivel][1]}">${NIVEL[o.nivel][0]}</span><br><small class="src">${esc(o.texto)}</small></span>${o.id ? `<span><button type="button" class="btn sm" data-ag-abrir="${esc(o.id)}">Abrir</button></span>` : ""}</div>`).join("") : `<p class="src">Nenhuma campanha vencida, repetida, sem item ou esperando publicação.</p>`}</div></div>`;
     const props = ag.bloqueio ? `<p class="notice">${esc(ag.bloqueio)}</p>` : ag.propostas.length ? ag.propostas.map((p, i) => `<div class="ag-prop"><div class="mrow"><span><b>${esc(p.nome)}</b><br><small class="src">${esc(p.motivo)}</small></span><span><button type="button" class="btn sm primary" data-ag-montar="${i}">Montar rascunho</button></span></div>
         <div class="table-wrap"><table><thead><tr><th>Produto</th><th class="num">De</th><th class="num">Por</th><th class="num">Margem</th></tr></thead><tbody>${p.linhas.slice(0, 5).map(l => `<tr><td>${esc(String(l.desc).slice(0, 48))}</td><td class="num">${brl(l.de)}</td><td class="num"><b>${brl(l.por)}</b></td><td class="num">${Math.round(l.margem * 100)}%</td></tr>`).join("")}</tbody></table></div>
-        <p class="src">${p.linhas.length} item(ns) · margem base ${p.totais.margemBase == null ? "sem dado" : Math.round(p.totais.margemBase * 100) + "%"} · a base de unidades é o giro de 90 dias da rede, não uma previsão de aumento de venda.${p.avisos.length ? " " + esc(p.avisos.join(" ")) : ""}</p></div>`).join("") : `<p class="src">Nenhuma campanha nova a montar para os próximos ${LIMITES.horizonteDias} dias.</p>`;
+        <p class="src">${p.linhas.length} item(ns) · margem base ${p.totais.margemBase == null ? "sem dado" : Math.round(p.totais.margemBase * 100) + "%"} · a base de unidades é ${p.linhas.every(l => l.giroDaLoja) ? "o giro desta loja nos dias fechados" : p.linhas.some(l => l.giroDaLoja) ? "o giro desta loja onde a venda casou com o estoque e o da rede (90 dias) no resto" : "o giro de 90 dias da rede"}, não uma previsão de aumento de venda.${p.avisos.length ? " " + esc(p.avisos.join(" ")) : ""}</p></div>`).join("") : `<p class="src">Nenhuma campanha nova a montar para os próximos ${LIMITES.horizonteDias} dias.</p>`;
     const sem = ag.semItens.map(s => `<p class="notice info"><b>${esc(s.tipo)} · ${esc(dm(s.inicio))}</b>: ${esc(s.motivo)}</p>`).join("");
     const cob = ag.jaCobertos.length ? `<p class="lbl">Já na rotina</p><ul class="plain">${ag.jaCobertos.map(c => `<li>${esc(c.tipo)} · ${esc(dm(c.inicio))}${c.fim !== c.inicio ? "–" + esc(dm(c.fim)) : ""}: ${esc(c.nome || "campanha")} (${esc(c.status)})</li>`).join("")}</ul>` : "";
     const montar = `<div class="panel">${banner("tag", "Campanhas para os próximos dias", "rascunhos montados pelas regras da loja")}<div class="panel-body">${props}${sem}${cob}</div></div>`;
@@ -242,5 +260,5 @@
     return resumo + org + montar + (pl.diagnostico ? diagnosticoHtml(pl.diagnostico, h) : "") + fon + reg;
   }
 
-  root.N7PromoAgente = { LIMITES, EXCLUIDAS, REGRAS_FIXAS, fontes, organizar, propor, plano, html, corridas, hojeLocal, escolherUniverso, universoDaColeta, universoDaBase, diagnosticoHtml };
+  root.N7PromoAgente = { LIMITES, EXCLUIDAS, REGRAS_FIXAS, fontes, organizar, propor, plano, html, corridas, hojeLocal, escolherUniverso, universoDaColeta, universoDaBase, diagnosticoHtml, vendaLojaHtml };
 })(typeof window !== "undefined" ? window : globalThis);
