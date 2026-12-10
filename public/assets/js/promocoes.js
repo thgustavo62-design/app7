@@ -192,13 +192,20 @@
   const NEXT = { rascunho: [["aprovada", "Aprovar", true]], aprovada: [["publicada", "Publicar", true], ["rascunho", "Voltar a rascunho", false]], publicada: [["encerrada", "Encerrar", false]], encerrada: [] };
   const stepper = st => `<span class="steps" aria-label="Situação">${STEPS.map((x, i) => `<i class="${x === st ? "on" : STEPS.indexOf(st) > i ? "done" : ""}">${STEP_NAME[x]}</i>`).join("")}</span>`;
   const quem = x => { const a = x.totais && x.totais.aprovacao; return a ? `<div class="src">aprovada por ${esc(a.por)} em ${esc((a.em || "").slice(0, 10).split("-").reverse().join("/"))}${a.estoqueEm ? ` · estoque de ${esc(a.estoqueEm.split("-").reverse().join("/"))}` : ""}</div>` : ""; };
+  /* campanha aprovada ou publicada ganha a pauta da arte no Calendário (um clique, uma vez): sem isso a campanha existe e ninguém produz a peça */
+  function pautaBtn(x) {
+    if (!root.N7Flow || !["aprovada", "publicada"].includes(x.status)) return "";
+    const p = root.N7Flow.pautaDaCampanha(x.id);
+    if (p) return ` <a class="badge st-pub" href="#calendario" title="Abrir o Calendário">Pauta ${esc(p.code)}</a>`;
+    return podeEditar ? ` <button type="button" class="btn sm" data-pauta="${esc(x.id)}" title="Cria a pauta da arte desta campanha no Calendário">Criar pauta</button>` : "";
+  }
   function savedView(c) {
     const list = c.data.campanhas;
     return `<div class="panel">${H.banner("file", "Campanhas desta loja", `${list.length} salva(s) · Rascunho, Aprovada, Publicada e Encerrada`)}
       <p class="src" style="padding:0 16px">Aprovar e publicar passam por uma conferência no servidor: estoque, custo, piso de margem e preço terminando em ,90, com a base de agora. O servidor registra quem aprovou.</p>
       <div class="table-wrap"><table><thead><tr><th>Campanha</th><th>Tipo</th><th>Período</th><th class="num">Itens</th><th class="num">Margem</th><th>Situação</th><th></th></tr></thead><tbody>
       ${list.map(x => `<tr><td><b>${esc(x.nome)}</b><div class="src">por ${esc(x.criadoPor)} · ${esc((x.criadoEm || "").slice(0, 10).split("-").reverse().join("/"))}</div>${quem(x)}</td><td>${esc(x.tipo)}</td><td>${x.inicio ? dm(x.inicio) : "—"}${x.fim ? " a " + dm(x.fim) : ""}</td><td class="num">${x.itens.length}</td><td class="num">${x.totais && x.totais.margemBase != null ? pct(x.totais.margemBase) : "—"}</td><td>${stepper(x.status)}</td>
-        <td style="text-align:right;white-space:nowrap"><button type="button" class="btn sm" data-open="${esc(x.id)}">Abrir</button>${podeEditar ? NEXT[x.status].map(([to, nome, main]) => ` <button type="button" class="btn sm${main ? " primary" : ""}" data-st="${esc(x.id)}" data-to="${to}">${nome}</button>`).join("") + ` <button type="button" class="btn sm" data-del="${esc(x.id)}">Apagar</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="7"><div class="empty">Nenhuma campanha salva.</div></td></tr>`}
+        <td style="text-align:right;white-space:nowrap"><button type="button" class="btn sm" data-open="${esc(x.id)}">Abrir</button>${pautaBtn(x)}${podeEditar ? NEXT[x.status].map(([to, nome, main]) => ` <button type="button" class="btn sm${main ? " primary" : ""}" data-st="${esc(x.id)}" data-to="${to}">${nome}</button>`).join("") + ` <button type="button" class="btn sm" data-del="${esc(x.id)}">Apagar</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="7"><div class="empty">Nenhuma campanha salva.</div></td></tr>`}
       </tbody></table></div></div>`;
   }
 
@@ -546,6 +553,12 @@
         const x = c.data.campanhas.find(y => y.id === b.dataset.st); if (!x) return; b.disabled = true;
         try { await api("/api/promo", { action: "campanha", loja: ui.loja, id: x.id, v: x.v, nome: x.nome, tipo: x.tipo, regra: x.regra, inicio: x.inicio, fim: x.fim, status: b.dataset.to, itens: x.itens, totais: x.totais }); bust(ui.loja); H.toast(`Campanha ${STEP_NAME[b.dataset.to].toLowerCase()}.`); redraw(); }
         catch (e) { H.toast(e.message); b.disabled = false; }
+      }; });
+      $$("[data-pauta]", view).forEach(b => { b.onclick = () => {
+        const x = c.data.campanhas.find(y => y.id === b.dataset.pauta); if (!x || !root.N7Flow) return;
+        const r = root.N7Flow.pautaDeCampanha({ id: x.id, nome: x.nome, tipo: x.tipo, inicio: x.inicio, b: ui.loja });
+        if (!r.ok) return H.toast(r.msg);
+        H.toast(`${r.pauta.code} criada no Calendário para ${dm(r.pauta.date)}.`); redraw();
       }; });
       $$("[data-del]", view).forEach(b => { let armed = false; b.onclick = async () => {
         if (!armed) { armed = true; b.textContent = "Confirmar"; setTimeout(() => { armed = false; b.textContent = "Apagar"; }, 3500); return; }

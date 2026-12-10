@@ -149,3 +149,10 @@ test('chamadas do navegador: toda rota "?acao=" que o front pede existe no servi
   }));
   assert.deepEqual([...new Set(falta)], []);
 });
+
+test('Mercado, Semana e Calendário: a análise da coleta chega ao cérebro, o PowerPoint recebe o resultado das promoções e a campanha vira pauta', () => {
+  assert.ok(read('api/leitura.js').includes('CM.daLoja') && read('api/leitura.js').includes('coleta }'), 'o servidor entrega a análise da coleta junto com as publicadas');
+  assert.ok(read('public/assets/js/vendas-ponte.js').includes('j.coleta'), 'a ponte de vendas do cérebro lê a análise da coleta');
+  assert.ok(read('public/assets/js/semana.js').includes('resultadosDaSemana') && read('public/assets/js/report.js').includes('promoRes'), 'o PowerPoint da Semana recebe o resultado das promoções');
+  assert.ok(read('public/assets/js/promocoes.js').includes('pautaDeCampanha') && read('public/assets/js/workflow.js').includes('fromCampanha') && read('public/assets/js/brain/agents/promocao.mjs').includes('fromCampanha'), 'campanha → pauta no Calendário, e o cérebro confere se existe');
+});

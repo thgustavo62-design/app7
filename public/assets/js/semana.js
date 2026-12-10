@@ -314,7 +314,8 @@
       const an = A.analyze({ weeks: readWeeks(), gens: gens(), tipo: ui.tipo, inicio: ui.inicio, clients: analysisClients() });
       if (!an.clients.some(c => !c.vazio)) return H.toast("Informe pelo menos um número do período antes de gerar o PowerPoint.");
       H.toast("Preparando o PowerPoint…");
-      root.N7Lazy.pptx().then(() => root.N7Report.download(an)).then(name => H.toast("PowerPoint gerado: " + name), e => { console.error(e); H.toast("Não foi possível gerar o PowerPoint."); });
+      const resultados = root.N7PromoBrain && root.N7PromoBrain.resultadosDaSemana ? root.N7PromoBrain.resultadosDaSemana(an.period).catch(() => []) : Promise.resolve([]);
+      Promise.all([root.N7Lazy.pptx(), resultados]).then(([, r]) => { an.promoRes = r; return root.N7Report.download(an); }).then(name => H.toast("PowerPoint gerado: " + name), e => { console.error(e); H.toast("Não foi possível gerar o PowerPoint."); });
     };
   }
 

@@ -104,3 +104,14 @@ test('com venda real da loja, o resumo do cérebro usa o giro e a curva da loja 
   assert.match(s.fonteTxt, /desta loja, em 10 dia/); assert.ok(s.parados === 1, 'o esmalte vendeu na loja: deixa de ser parado');
   assert.ok(s.topRuptura.find(i => /RUPTURA/.test(i.desc)).dias <= 7, 'cobertura pela venda da própria loja');
 });
+
+test('campanha aprovada que começa em até 3 dias sem pauta da arte no Calendário vira achado; com pauta (ou rascunho, ou longe) não', () => {
+  const camp = (o = {}) => Object.assign({ id: 'cp-1', nome: 'Segunda do Bebê', tipo: 'Corta Preço', inicio: '2026-11-20', fim: '2026-11-20', status: 'aprovada', itens: 5 }, o);
+  const por = (campanhas, posts = []) => B.run({ today: TODAY, clients, posts, weeks: [], gens: [], promo: { M: summary('M', 'Minas Farma', { campanhas }) }, planSource: { source: 'central' } });
+  const sem = ofAgent(por([camp()]), 'campanha', 'M').filter(f => /não tem pauta da arte/.test(f.titulo));
+  assert.equal(sem.length, 1); assert.match(sem[0].titulo, /Minas Farma: a campanha Segunda do Bebê começa em 20\/11 e não tem pauta da arte/); assert.equal(sem[0].link.route, 'promocoes/campanhas');
+  const post = { code: 'P-M01', b: 'M', title: 'Arte', format: 'Carrossel', date: '2026-11-20', status: 'plan', steps: {}, fromCampanha: 'cp-1' };
+  assert.equal(ofAgent(por([camp()], [post]), 'campanha', 'M').filter(f => /não tem pauta da arte/.test(f.titulo)).length, 0, 'com pauta ligada não alerta');
+  assert.equal(ofAgent(por([camp({ status: 'rascunho' })]), 'campanha', 'M').filter(f => /não tem pauta da arte/.test(f.titulo)).length, 0, 'rascunho não alerta');
+  assert.equal(ofAgent(por([camp({ inicio: '2026-12-10', fim: '2026-12-10' })]), 'campanha', 'M').filter(f => /não tem pauta da arte/.test(f.titulo)).length, 0, 'ainda longe');
+});

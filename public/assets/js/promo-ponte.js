@@ -25,5 +25,17 @@
       if (onReady) onReady();
     }).catch(() => { st.loading = false; st.at = Date.now() - TTL + 60e3; });         /* sem acesso ou sem rede: tenta de novo em 1 minuto */
   }
-  root.N7PromoBrain = { ensure, summaries: () => st.data, invalidate: () => { st.at = 0; }, _state: st };
+  /* resultado das campanhas de uma semana, farmácia por farmácia, pela venda diária da coleta (para o PowerPoint); falha em uma loja não derruba as outras */
+  async function resultadosDaSemana(per) {
+    const out = [];
+    for (const [k, s] of Object.entries(st.data)) {
+      if (!["M", "F"].includes(k)) continue;
+      try {
+        const d = await get("/api/promo?loja=" + encodeURIComponent(k)), col = await get("/api/promo?acao=resultado-coleta&loja=" + encodeURIComponent(k));
+        out.push(...root.N7Promo.resultadosDaSemana(d.campanhas, col, per, s.name));
+      } catch (e) { /* sem acesso ou sem coleta: esta loja fica fora */ }
+    }
+    return out;
+  }
+  root.N7PromoBrain = { resultadosDaSemana, ensure, summaries: () => st.data, invalidate: () => { st.at = 0; }, _state: st };
 })(window);

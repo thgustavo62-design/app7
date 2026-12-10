@@ -55,11 +55,16 @@ Ligações feitas nesta rodada (todas com teste): o cérebro passou a ler o esto
 
 Guardas novas em `tests/interligacao.test.js`: tudo o que os agentes leem de `ctx` tem quem entregue; cada ponte do cérebro está carregada e é chamada; toda rota `?acao=` pedida pelo navegador existe no servidor.
 
-### O que continua sem ligação (decisão pendente)
+### Segunda rodada (10/12/2026): o que estava pendente e foi ligado
 
-- Os agentes de **Mercado** (categorias, horários, cesta, fidelização, foco) só leem a análise profunda do PowerShell; a venda diária da coleta traz categorias e produtos, mas não cupom a cupom (sem horário nem cesta).
-- **Campanha → calendário/arte**: aprovar uma campanha não cria a pauta no Calendário nem o briefing na Aprovação de artes.
-- **Relatório da Semana (PowerPoint)** ainda diz que margem e lift de promoção "exigem o PDF analítico"; o Resultado já os calcula pela coleta, mas o PowerPoint não os recebe.
+- **Agentes de Mercado** (Categorias e Foco) agora leem a venda diária da coleta quando a análise profunda do PowerShell não foi publicada (`lib/coleta-mercado.js`, entregue em `/api/leitura?acao=analise` no campo `coleta`). Usam o mesmo cálculo de momento e foco; a análise publicada, quando existe, manda. Precisam de semanas completas de venda fechada (menos de 2: "sem base", nenhum achado; 8: confiança alta). Horário, cesta e fidelização continuam só com a análise profunda, porque a coleta não traz cupom a cupom.
+- **Campanha → Calendário:** campanha aprovada ou publicada ganha o botão "Criar pauta" (Promoções > Campanhas): uma pauta `P-<loja><nn>` por campanha, com as etapas da arte contadas para trás do início, sem cair no passado. O cérebro avisa quando uma campanha aprovada começa em até 3 dias sem pauta ligada.
+- **PowerPoint da Semana:** novo slide "Resultado das promoções", medido pela venda diária fechada (campanhas que rodaram na semana), com o que não deu para medir dito como falta de dado; a lacuna "margem e lift exigem o PDF analítico" passa a dizer o que foi medido.
+
+### O que continua sem ligação
+
+- **Briefing de arte:** a pauta criada pela campanha aponta para o briefing de Promoções > Montar campanha, mas o briefing (itens e preços) não é anexado à pauta sozinho.
+- **Horário, cesta e fidelização** só existem com a análise profunda do PowerShell (cupom a cupom).
 
 ## Pendências conhecidas
 

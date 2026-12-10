@@ -104,6 +104,23 @@
       }
     }
 
+    /* 4b. resultado das promoções da semana, medido pela venda diária da coleta (só aparece quando há campanha que rodou) */
+    const pr = an.promoRes || [], medidas = pr.filter(r => r.medido), semMedida = pr.filter(r => !r.medido);
+    if (pr.length) {
+      const s = slide("Resultado das promoções", "Medido pela venda diária fechada: mesmo dia da semana, fora da campanha");
+      if (medidas.length) {
+        const pc = v => (v == null ? "sem base" : (v >= 0 ? "+" : "") + dec(v * 100, 0) + "%");
+        const rows = [[head("Farmácia"), head("Campanha"), ...["Dias medidos", "Unidades", "Esperado", "Variação", "Receita", "Margem incremental"].map(t => head(t, { align: "right" })), head("Leitura")],
+          ...medidas.slice(0, 8).map(r => [cell(r.loja, { bold: true }), cell(String(r.nome || r.tipo)), cell(String(r.dias), { align: "right" }), cell(int(r.un), { align: "right" }), cell(int(r.unBase), { align: "right" }), cell(pc(r.lift), { align: "right" }), cell(brl(r.receita), { align: "right" }), cell(r.margemIncremental == null ? "sem dado" : brl(r.margemIncremental), { align: "right" }), cell(`${r.classe} (${String(r.confianca).toLowerCase()})`)])];
+        s.addTable(rows, { x: 0.6, y: 1.8, w: 12.1, colW: [1.7, 2.3, 0.9, 1.0, 1.0, 1.0, 1.3, 1.5, 1.4], rowH: 0.5, border: { type: "solid", pt: 0.75, color: LINE } });
+      }
+      const notas = [];
+      if (semMedida.length) notas.push(`Sem venda diária fechada suficiente para medir: ${semMedida.map(r => `${r.loja} · ${r.nome || r.tipo}`).join("; ")}. Falta de dado, não resultado zero.`);
+      medidas.filter(r => r.casados < r.itensCampanha).forEach(r => notas.push(`${r.loja} · ${r.nome || r.tipo}: ${r.casados} de ${r.itensCampanha} itens casaram com a venda; os outros ficaram fora da conta.`));
+      notas.push("Comparação descritiva: não isola efeito de mídia, calendário ou concorrência.");
+      s.addText(notas.join(" "), { x: 0.6, y: medidas.length ? 5.9 : 1.8, w: 12.1, h: 1.2, fontFace: FONT, fontSize: 12, color: MUTED, margin: 0, valign: "top" });
+    }
+
     /* 5. Instagram e Facebook */
     const social = an.clients.filter(c => !c.vazio).flatMap(c => ["ig", "fb"].filter(ch => Object.values(c.row[ch]).some(v => v != null)).map(ch => ({ c, ch })));
     if (social.length) {
@@ -132,7 +149,7 @@
     /* 7. o que não pôde ser respondido (e concorrência, se informada) */
     {
       const s = slide("O que não pôde ser respondido", "Falta de dado listada, nunca preenchida com zero");
-      const gaps = an.missing.concat(["Margem, lift e margem incremental das promoções: exigem o PDF analítico por item e a exportação de estoque", "Campo de origem no cupom (Instagram, WhatsApp, balcão, indicação): sem ele nenhuma campanha é avaliada por venda"]);
+      const gaps = an.missing.concat([(an.promoRes || []).some(r => r.medido) ? "Margem, lift e margem incremental só foram medidos nas campanhas com venda diária fechada da coleta; as demais exigem o PDF analítico por item e a exportação de estoque" : "Margem, lift e margem incremental das promoções: exigem o PDF analítico por item e a exportação de estoque", "Campo de origem no cupom (Instagram, WhatsApp, balcão, indicação): sem ele nenhuma campanha é avaliada por venda"]);
       bodyText(s, bullets(gaps.slice(0, 9)), { x: 0.6, y: 1.7, w: 7.4, h: 5, fontSize: 13 });
       const conc = an.gen && an.gen.concorrencia;
       s.addText([{ text: "Concorrência", options: { bold: true, breakLine: true } }, { text: conc || "Não informada nesta semana.", options: {} }], { x: 8.4, y: 1.7, w: 4.3, h: 3, fontFace: FONT, fontSize: 13, color: INK, margin: 8, valign: "top", fill: { color: SOFT } });

@@ -47,3 +47,17 @@ test('deck mensal sem vendas por dia não cria slide dia a dia; arquivo sai sem 
   assert.equal(Object.values(z.files).filter(f => f.dir).length, 0);
   assert.ok(z.file('ppt/presentation.xml'));
 });
+
+test('deck: com campanha medida pela venda diária ganha o slide "Resultado das promoções"; o que não deu para medir é dito e a lacuna muda de texto', () => {
+  const base = analyze(), semSlide = R.build(base).slides.length;
+  const medida = { loja: 'Minas Farma', nome: 'Segunda do Bebê', tipo: 'Corta Preço', medido: true, dias: 1, un: 60, unBase: 20, lift: 2, receita: 1854, receitaBase: 700, margem: 654, margemBase: 300, margemIncremental: 354, classe: 'ESCALAR', confianca: 'MÉDIA', casados: 4, itensCampanha: 5 };
+  const nao = { loja: 'Farma e Farma', nome: 'Limpeza', tipo: 'Limpeza', medido: false, dias: 0, casados: 0, itensCampanha: 3 };
+  const pres = R.build(Object.assign({}, base, { promoRes: [medida, nao] })), t = texts(pres);
+  assert.equal(pres.slides.length, semSlide + 1);
+  assert.match(t, /Resultado das promoções/); assert.match(t, /Segunda do Bebê/); assert.match(t, /\+200%/); assert.match(t, /ESCALAR \(média\)/);
+  assert.match(t, /Sem venda diária fechada suficiente para medir: Farma e Farma · Limpeza/); assert.match(t, /4 de 5 itens casaram com a venda/);
+  assert.match(t, /só foram medidos nas campanhas com venda diária fechada/);
+  const so = R.build(Object.assign({}, base, { promoRes: [nao] })), ts = texts(so);
+  assert.match(ts, /Resultado das promoções/); assert.doesNotMatch(ts, /só foram medidos nas campanhas/, 'sem nenhuma campanha medida a lacuna continua a de antes');
+  assert.equal(R.build(Object.assign({}, base, { promoRes: [] })).slides.length, semSlide, 'sem campanha na semana, nenhum slide novo');
+});

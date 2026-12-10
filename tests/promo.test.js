@@ -177,3 +177,15 @@ test('resultado pela venda diária da coleta: usa o mesmo método (mesmo dia da 
   const sem = Pm.resultadoDaColeta(camp, { dias: ['2026-12-21'], itens: {}, semPar: ['789', '555'] }); assert.equal(sem.dias, 0); assert.equal(sem.un, 0); assert.equal(sem.casados, 0);
   const aberto = Pm.resultadoDaColeta(camp, { dias: [...segundas], itens: { 789: { nome: 'FRALDA M', d } }, semPar: [] }); assert.equal(aberto.dias, 0, 'o dia da campanha ainda não fechou: não mede');
 });
+
+test('resultadosDaSemana: só campanhas não rascunho que rodaram no período, uma linha por campanha, com "não medido" quando faltam dias fechados', () => {
+  const Pm = globalThis.N7Promo, per = { inicio: '2026-12-21', fim: '2026-12-27' };
+  const segundas = ['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'], d = { '2026-12-21': [6, 185.4] }; segundas.forEach(x => { d[x] = [2, 80]; });
+  const col = { dias: [...segundas, '2026-12-21'], itens: { 789: { nome: 'FRALDA M', d } }, semPar: [] };
+  const camp = (o) => Object.assign({ id: 'x', nome: 'C', tipo: 'Corta Preço', inicio: '2026-12-21', fim: '2026-12-21', status: 'publicada', itens: [{ b: '789', d: 'FRALDA M', c: 20 }] }, o);
+  const r = Pm.resultadosDaSemana([camp({ nome: 'Medida' }), camp({ nome: 'Rascunho', status: 'rascunho' }), camp({ nome: 'Fora', inicio: '2026-12-01', fim: '2026-12-02' }), camp({ nome: 'Sem dia fechado', inicio: '2026-12-22', fim: '2026-12-22' })], col, per, 'Minas Farma');
+  assert.deepEqual(r.map(x => x.nome), ['Medida', 'Sem dia fechado']);
+  assert.equal(r[0].medido, true); assert.equal(r[0].loja, 'Minas Farma'); assert.equal(r[0].un, 6); assert.equal(r[0].lift, 2);
+  assert.equal(r[1].medido, false, 'terça sem fechamento: não mede, não zera');
+  assert.deepEqual(Pm.resultadosDaSemana([camp({})], null, per, 'M').map(x => x.medido), [false]);
+});

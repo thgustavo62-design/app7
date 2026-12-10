@@ -167,6 +167,19 @@
     idea.stage = "agendada"; idea.promoted = code; saveIdeas(ideas);
     return { ok: true, pauta };
   }
+  /* pauta de produção para a arte de uma campanha da Central de Promoções: uma por campanha (se já existe, devolve a mesma), com as etapas contadas para trás a partir do início e nunca no passado */
+  function pautaDeCampanha(c, today) {
+    if (!c || !c.id || !c.b || !/^\d{4}-\d{2}-\d{2}$/.test(c.inicio || "")) return { ok: false, msg: "A campanha precisa de loja e data de início." };
+    const custom = getCustom(), ja = custom.find(p => p.fromCampanha === c.id);
+    if (ja) return { ok: true, pauta: ja, jaExistia: true };
+    let n = custom.filter(p => p.b === c.b).length + 1, code;
+    do { code = `P-${c.b}${String(n).padStart(2, "0")}`; n++; } while (custom.some(p => p.code === code));
+    const d = parse(c.inicio), t = today || iso(new Date()), off = k => { const s = iso(addDays(d, -k)); return s < t ? t : s; };
+    const pauta = { code, b: c.b, title: "Arte da campanha: " + (c.nome || c.tipo || "Promoção"), format: "Carrossel", date: c.inicio, time: null, steps: { roteiro: off(5), gravar: off(4), editar: off(3), aprovar: off(2), agendar: off(1) }, status: "plan", note: `Criada a partir da campanha "${c.nome || c.tipo}" (${c.tipo || "promoção"}) da Central de Promoções. O briefing com os itens e preços sai em Promoções > Montar campanha.`, fromCampanha: c.id };
+    custom.push(pauta); saveCustom(custom);
+    return { ok: true, pauta };
+  }
+  const pautaDaCampanha = id => getCustom().find(p => p.fromCampanha === id) || null;
   function removeCustom(code) {
     const c = getCustom(), p = c.find(x => x.code === code); if (!p) return { ok: false };
     saveCustom(c.filter(x => x.code !== code));
@@ -181,7 +194,7 @@
     recOf, approve, revoke, requestChanges, comment, approvalState, gate,
     freeSlots,
     getIdeas, addIdea, updateIdea, removeIdea,
-    getCustom, promote, removeCustom,
+    getCustom, promote, removeCustom, pautaDeCampanha, pautaDaCampanha,
     _iso: iso, _parse: parse, _addDays: addDays,
     _reset() { S().reset(); }
   };

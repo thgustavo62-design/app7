@@ -111,3 +111,15 @@ test("horário livre em feriado vem marcado, mas continua disponível", () => {
   assert.equal(out[1].holiday, "Ano Novo");
   assert.equal(F.freeSlots({ brand: "F", from: F._parse("2026-12-11"), count: 1, taken: () => false, flow: f })[0].holiday, null);
 });
+
+test("pauta da campanha: uma por campanha, etapas para trás do início sem cair no passado, códigos únicos e ligação de volta", () => {
+  const c = { id: "cp-1", nome: "Segunda do Bebê", tipo: "Corta Preço", inicio: "2026-12-21", b: "M" };
+  const r = F.pautaDeCampanha(c, "2026-12-14");
+  assert.equal(r.ok, true); assert.match(r.pauta.code, /^P-M\d\d$/); assert.equal(r.pauta.date, "2026-12-21"); assert.equal(r.pauta.fromCampanha, "cp-1"); assert.equal(r.pauta.status, "plan");
+  assert.deepEqual(r.pauta.steps, { roteiro: "2026-12-16", gravar: "2026-12-17", editar: "2026-12-18", aprovar: "2026-12-19", agendar: "2026-12-20" });
+  const de = F.pautaDeCampanha(c, "2026-12-14"); assert.equal(de.jaExistia, true); assert.equal(de.pauta.code, r.pauta.code); assert.equal(F.getCustom().length, 1, "não duplica");
+  assert.equal(F.pautaDaCampanha("cp-1").code, r.pauta.code); assert.equal(F.pautaDaCampanha("outra"), null);
+  const em2 = F.pautaDeCampanha({ id: "cp-2", nome: "Hoje", tipo: "Limpeza", inicio: "2026-12-15", b: "M" }, "2026-12-14");
+  assert.notEqual(em2.pauta.code, r.pauta.code); assert.ok(Object.values(em2.pauta.steps).every(d => d >= "2026-12-14"), "etapa que cairia no passado vai para hoje");
+  assert.equal(F.pautaDeCampanha({ id: "cp-3", nome: "x", inicio: "", b: "M" }).ok, false); assert.equal(F.pautaDeCampanha({ id: "cp-4", nome: "x", inicio: "2026-12-20" }).ok, false);
+});

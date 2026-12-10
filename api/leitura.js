@@ -25,6 +25,7 @@ const { isClient } = require('../lib/scope');
 const { send, readJson, query, sameSiteRequest, handle } = require('../lib/http');
 const { authUser } = require('../lib/guard');
 const { cfg } = require('../lib/config');
+const CM = require('../lib/coleta-mercado');
 
 /* Gravação automática: com o relatório CONFERIDO (soma = Total do rodapé) e a loja CONFIRMADA pelo CNPJ, o servidor grava sozinho as vendas, o estoque e as semanas
    da Análise semanal, com as mesmas travas da tela. Divergência com número digitado à mão não é sobrescrita: vira aviso. */
@@ -153,7 +154,10 @@ module.exports = handle(async (req, res) => {
     if (acao === 'analise') {                                                              /* análises publicadas, só das lojas que a pessoa pode abrir */
       const ok = new Set((await P.lojasDo(getRepo(), user)).map(c => c.key)), out = {};
       for (const x of await b.analises()) { if (!ok.has(x.loja)) continue; try { out[x.loja] = JSON.parse(x.dados.toString('utf8')); out[x.loja].publicadoEm = new Date(x.em).toISOString(); } catch (e) { /* publicação ilegível: ignora */ } }
-      return send(res, 200, { lojas: out });
+      /* onde não há análise profunda, a venda diária fechada da coleta entra como análise de Mercado (categorias e foco) */
+      const coleta = {};
+      for (const k of ['M', 'F']) { if (!ok.has(k) || (out[k] && out[k].geral)) continue; try { const a = await CM.daLoja(k); if (a) coleta[k] = a; } catch (e) { /* sem coleta: essa loja fica sem a análise */ } }
+      return send(res, 200, { lojas: out, coleta });
     }
     if (acao === 'status') return send(res, 200, F.publico(await meu(q.id)));
     if (acao === 'resultado') {

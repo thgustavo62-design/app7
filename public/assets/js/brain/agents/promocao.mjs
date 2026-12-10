@@ -45,9 +45,26 @@ export function margem(ctx) {
   });
 }
 
+/* campanha aprovada ou publicada que começa em até 3 dias e ainda não tem a pauta da arte no Calendário: a campanha existe e ninguém produz a peça */
+function campanhaPauta(ctx) {
+  const out = [];
+  lojas(ctx).forEach(({ c, s }) => {
+    (s.campanhas || []).filter(x => (x.status === "aprovada" || x.status === "publicada") && x.inicio && x.inicio >= ctx.today && x.inicio <= plus(ctx.today, 3)).forEach(x => {
+      if ((ctx.posts || []).some(p => p.fromCampanha === x.id)) return;
+      const dias = diff(ctx.today, x.inicio), quando = dias === 0 ? "hoje" : dias === 1 ? "amanhã" : `em ${dias} dias`;
+      out.push(F("campanha", `pcamp-pauta-${c.key}-${x.id}`, { marca: c.key, nome: c.name, score: clamp(80 - dias * 6), tags: ["campanha_sem_pauta"],
+        titulo: `${c.name}: a campanha ${x.nome || x.tipo} começa em ${dm(x.inicio)} e não tem pauta da arte no Calendário`,
+        detalhe: `A campanha está ${x.status} e começa ${quando}, mas nenhuma pauta de produção está ligada a ela: sem pauta, ninguém faz nem aprova a arte a tempo.`,
+        evidencia: [`${x.tipo} · ${dm(x.inicio)}${x.fim && x.fim !== x.inicio ? "–" + dm(x.fim) : ""} · ${x.itens} item(ns)`],
+        acao: "Abrir Promoções > Campanhas e clicar em Criar pauta: as etapas da arte entram no Calendário com os prazos contados para trás.", link: { route: "promocoes/campanhas", brand: c.key } }));
+    });
+  });
+  return out;
+}
+
 /* a campanha da cadência semanal (hoje e os 2 próximos dias): existe uma salva e aprovada para o dia? */
 export function campanha(ctx) {
-  const P = globalThis.N7Promo; if (!P || !P.CADENCIA) return [];
+  const P = globalThis.N7Promo; if (!P || !P.CADENCIA) return campanhaPauta(ctx);
   const out = [];
   lojas(ctx).forEach(({ c, s }) => {
     const cad = P.CADENCIA[c.key]; if (!cad) return;
@@ -68,7 +85,7 @@ export function campanha(ctx) {
       });
     }
   });
-  return out;
+  return out.concat(campanhaPauta(ctx));
 }
 
 /* dados da central de promoções: sem base, base velha, histórico curto ou muito item sem custo */

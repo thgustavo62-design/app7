@@ -312,6 +312,15 @@
     r.fonte = "coleta"; r.casados = (camp.itens || []).filter(i => items.some(x => x.barras === i.b)).length; r.itensCampanha = (camp.itens || []).length; r.diasFechados = dias.length;
     return r;
   }
+  /* o que o PowerPoint da Semana mostra: cada campanha da farmácia que rodou no período (não rascunho), medida pela venda diária da coleta; a que não dá para medir fica dita, nunca zerada */
+  function resultadosDaSemana(campanhas, col, per, loja) {
+    return (campanhas || []).filter(c => c.status !== "rascunho" && c.inicio && c.inicio <= per.fim && (c.fim || c.inicio) >= per.inicio && (c.itens || []).length).map(c => {
+      const r = resultadoDaColeta(Object.assign({}, c, { fim: c.fim || c.inicio }), col || { dias: [], itens: {} });
+      const medido = r.dias >= 1 && r.casados > 0;
+      return { loja, nome: c.nome, tipo: c.tipo, inicio: c.inicio, fim: c.fim || c.inicio, status: c.status, medido, dias: r.dias, diasCampanha: r.diasCampanha, un: r.un, unBase: r.unBase, lift: r.lift, receita: r.receita, receitaBase: r.receitaBase,
+        margem: r.margem, margemBase: r.margemBase, margemIncremental: r.margemIncremental, classe: r.classe, confianca: r.confianca, casados: r.casados, itensCampanha: r.itensCampanha };
+    });
+  }
   function brainSummary(key, name, data, a) {
     const base = { key, name, estoqueEm: data.estoqueEm || "", importacoes: data.importacoes.length, campanhas: data.campanhas.map(c => ({ id: c.id, nome: c.nome, tipo: c.tipo, inicio: c.inicio, fim: c.fim, status: c.status, itens: c.itens.length })) };
     if (!a.resumo) return Object.assign(base, { vazio: true });
@@ -327,5 +336,5 @@
     });
   }
 
-  root.N7Promo = { CADENCIA, resultadoDaColeta, brainSummary, CAMPANHAS, lojaProvavel, frasePadrao, briefing, REGRAS, DESC_MAX, PAPEL, CATS: CATS.map(c => c[0]).concat("Outros"), ceil90, categoria, janela, enrich, classify, abc, suggest, analyze, candidatos, campaignTotals, resultadoCampanha, cruzarLojas, day, iso };
+  root.N7Promo = { CADENCIA, resultadoDaColeta, resultadosDaSemana, brainSummary, CAMPANHAS, lojaProvavel, frasePadrao, briefing, REGRAS, DESC_MAX, PAPEL, CATS: CATS.map(c => c[0]).concat("Outros"), ceil90, categoria, janela, enrich, classify, abc, suggest, analyze, candidatos, campaignTotals, resultadoCampanha, cruzarLojas, day, iso };
 })(typeof window !== "undefined" ? window : globalThis);
