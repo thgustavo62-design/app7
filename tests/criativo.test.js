@@ -57,7 +57,7 @@ test('agente criativo: escreve com a IA, monta a arte da marca, manda ao Drive, 
     assert.equal(r.arte.titulo, 'Como cuidar bem');
     assert.ok(r.alertas.some(a => /garantia/.test(a)), 'a conformidade apontou a promessa de garantia: ' + JSON.stringify(r.alertas));
     assert.ok(r.alertas.some(a => /fotos reais/.test(a)), 'avisa que falta foto real da empresa: ' + JSON.stringify(r.alertas));
-    const pasta = path.join(cri, r.marca.toLowerCase(), r.codigo); for (const n of r.imagens) { const f = path.join(pasta, n), b = fs.readFileSync(f); assert.equal(b.toString('latin1', 1, 4), 'PNG'); assert.equal(b.readUInt32BE(16), 1080); assert.equal(b.readUInt32BE(20), 1350, 'formato 4:5 do feed'); }
+    const pasta = path.join(cri, r.marca.toLowerCase(), r.codigo); for (const n of r.imagens) { const f = path.join(pasta, n), b = fs.readFileSync(f); assert.equal(b.toString('latin1', 1, 4), 'PNG'); assert.equal(b.readUInt32BE(16), 1080); assert.equal(b.readUInt32BE(20), /reels|story|stories/i.test(r.formato || '') ? 1920 : 1350, `formato da arte: Reels e Stories em 9:16, o resto em 4:5 (pauta ${r.codigo}, ${r.formato})`); }
     const chat = vistos.find(v => v.url === '/v1/chat/completions'); assert.equal(chat.auth, 'Bearer sk-teste-falso-0123456789'); assert.equal(chat.corpo.model, 'gpt-teste');
     const pedido = JSON.stringify(chat.corpo.messages); assert.match(pedido, /v4company/); assert.match(pedido, /direto e acolhedor/); assert.match(pedido, /Nunca prometa/); assert.match(pedido, /identidade/); assert.ok(!vistos.some(v => v.url === '/v1/images/generations'), 'não pede imagem à IA: a arte é montada com a marca');
     assert.equal(vistos.find(v => v.url === '/rest/v1/designs').auth, 'Bearer canva-token-falso');

@@ -9,3 +9,7 @@ chave*.json
 scripts/analise-local/saida/
 
 scripts/analise-local/extensao-chatgpt/config.json
+
+# backups locais de edição (.bak_<motivo>): nunca vão para o repositório
+*.bak
+*.bak_*
