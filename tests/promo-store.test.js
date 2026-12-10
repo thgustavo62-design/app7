@@ -166,3 +166,36 @@ test('importação simultânea: quem começou com a base velha é recusado (409)
   await P.importEstoque(fresh(r), admin, 'F', { items: [est('7890000000099')], arquivo: 'f.xlsx' });        /* de novo, com a base atual, passa */
   assert.equal((await P.load(fresh(r), 'F')).items.length, 1);
 });
+
+test('aprovação com item do estoque coletado: mesmas regras de piso, ,90 e custo; coleta recente; cada loja com o seu saldo', async () => {
+  const R = require('../lib/rotor-cloud'), mem = R.backend(); mem.rows.clear();
+  /* linha compacta: ean, nome, categoria, estoque M, estoque F, vendidos 90d, F preço, F promo, F custo, M preço, M promo, M custo, reserva, F custo médio, M custo médio */
+  const linha = (ean, eM, eF) => [ean, 'SHAMPOO ' + ean, 'Higiene', eM, eF, 50, 10, 0, 6, 12, 0, 7, false, 6, 7];
+  const coletadoEm = '2026-12-10T01:10:00.000Z', agora = new Date('2026-12-10T09:00:00.000Z');
+  mem.rows.set('2026-12-09', { dia: '2026-12-09', coletadoEm, linhas: 2, lojas: { M: {}, F: {} }, inventario: [linha('1000000000011', 0, 20), linha('1000000000028', 15, 20)] });
+  const r = seeded(), ok = { nome: 'Corta', tipo: 'Corta Preço', regra: 'padrao', inicio: '2026-12-11', fim: '2026-12-12', status: 'aprovada' };
+  const it = (b, o = {}) => ({ b, d: 'P ' + b, cat: 'Higiene', de: 10, por: 8.9, c: 6, papel: 'giro', ...o });
+  const tenta = (loja, itens, o = {}, quando = agora) => P.saveCampaign(fresh(r), admin, loja, { ...ok, itens, ...o }, quando);
+  const aprovada = await tenta('F', [it('1000000000011'), it('1000000000028')]);
+  const c = (await P.load(fresh(r), 'F')).campanhas.find(x => x.id === aprovada.id);
+  assert.equal(c.status, 'aprovada'); assert.equal(c.totais.aprovacao.por, 'dev@agencia.test'); assert.equal(c.totais.aprovacao.coletaItens, 2); assert.equal(c.totais.aprovacao.estoqueEm, '2026-12-10', 'registra de quando era o estoque coletado');
+  await assert.rejects(tenta('F', [it('1000000000011', { por: 7.4 })]), /abaixo do piso 7\.50/, 'o piso de 20% sobre o custo coletado vale igual');
+  await assert.rejects(tenta('F', [it('1000000000011', { por: 9 })]), /não termina em ,90/);
+  await assert.rejects(tenta('F', [it('1000000000011', { c: 5 })]), /o custo mudou/);
+  await assert.rejects(tenta('F', [it('1000000000011', { por: 10.9 })]), /não é menor que o preço de venda/);
+  await assert.rejects(tenta('F', [it('1000000000999')]), /nem no estoque coletado/);
+  await assert.rejects(tenta('M', [it('1000000000011', { c: 7, por: 9.9 })]), /sem estoque/, 'na Minas o item tem saldo zero: a coleta de uma loja não vale para a outra');
+  await assert.rejects(tenta('F', [it('1000000000011')], {}, new Date('2026-12-11T20:00:00.000Z')), /estoque coletado é de mais de 36 horas/, 'coleta velha não aprova');
+  const rasc = await tenta('F', [it('1000000000999')], { status: 'rascunho' }); assert.ok(rasc.id, 'rascunho continua livre');
+  /* a base manual tem prioridade e o comportamento antigo não muda */
+  await P.importEstoque(r, admin, 'F', { items: [est('1000000000011', { custo: 9, preco: 12 })], arquivo: 'e.xlsx' });
+  await assert.rejects(tenta('F', [it('1000000000011')]), /o custo mudou \(campanha 6, base 9\)/, 'com o item na base manual, vale a base manual');
+});
+
+test('campanha guarda estoque e giro por dia do item quando a tela os manda (para reabrir a cesta sem perder a conta)', async () => {
+  const r = seeded(), ok = { nome: 'Cesta', tipo: 'Corta Preço', regra: 'corta', inicio: '2026-12-11', fim: '2026-12-12', status: 'rascunho' };
+  const base = { b: '1000000000011', d: 'P', cat: 'Higiene', de: 10, por: 8.9, c: 6, papel: 'giro' };
+  const a = await P.saveCampaign(r, admin, 'F', { ...ok, itens: [{ ...base, e: 20, r: 0.55 }, { ...base, b: '1000000000028' }] });
+  const c = (await P.load(fresh(r), 'F')).campanhas.find(x => x.id === a.id);
+  assert.deepEqual([c.itens[0].e, c.itens[0].r], [20, 0.55]); assert.ok(!('e' in c.itens[1]) && !('r' in c.itens[1]), 'sem o dado, o campo não existe (nunca vira zero)');
+});

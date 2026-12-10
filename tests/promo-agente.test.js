@@ -94,7 +94,7 @@ test('propor: não repete campanha da rotina que já existe, nem item de campanh
 
 test('propor: bloqueia sem base, sem estoque ou com estoque velho; avisa quando poucos itens cumprem o piso', () => {
   const a = analise(), p = o => G.propor(Object.assign({ loja: 'M', a, campanhas: [], hoje: HOJE, estoqueEm: '2026-12-13' }, o));
-  assert.match(p({ a: null }).bloqueio, /importe os arquivos/); assert.match(p({ estoqueEm: '' }).bloqueio, /Sem estoque importado/);
+  assert.match(p({ a: null }).bloqueio, /Sem estoque coletado nem importado/); assert.match(p({ estoqueEm: '' }).bloqueio, /Sem estoque coletado nem importado/);
   assert.match(p({ estoqueEm: '2026-11-20' }).bloqueio, /23 dias/); assert.deepEqual(p({ estoqueEm: '2026-11-20' }).propostas, []);
   assert.equal(p({ estoqueEm: '2026-12-08' }).bloqueio, null, '5 dias ainda propõe (com aviso nas fontes)');
   const poucas = P.analyze({ items: itens().filter(i => !/FRALDA|LENCO|MAMADEIRA|POMADA|LEITE|FORMULA|MUCILON/.test(i.desc)), ref: '2026-12-12' });
@@ -122,5 +122,76 @@ test('plano e tela: junta fontes, organização e propostas; a tela escapa o que
   assert.match(html, /data-ag-abrir="c-x"/); assert.match(html, /data-ag-montar="0"/); assert.match(html, /Regras que o agente segue/);
   assert.match(html, /não uma previsão|não é uma previsão/, 'a tela diz que a base de unidades não é previsão de venda');
   const vazio = G.plano({ loja: 'M', data: { estoqueEm: '', cobertura: null, campanhas: [] }, a: null, hoje: HOJE });
-  const h2 = G.html(vazio, { banner: (i, t) => t, esc, brl: v => v }); assert.match(h2, /importe os arquivos/); assert.ok(!/data-ag-montar/.test(h2), 'sem base não há botão de montar');
+  const h2 = G.html(vazio, { banner: (i, t) => t, esc, brl: v => v }); assert.match(h2, /Sem estoque coletado nem importado/); assert.ok(!/data-ag-montar/.test(h2), 'sem base não há botão de montar');
+});
+
+/* ---------- fonte principal: o estoque coletado automaticamente (Extra Farma) ---------- */
+const { resposta } = require('../lib/rotor-analise');
+/* linha compacta: ean, nome, categoria, estoque M, estoque F, vendidos 90d (rede), F preço, F promo, F custo, M preço, M promo, M custo, reserva, F custo médio, M custo médio */
+const LC = (ean, nome, cat, eM, rede, mp, mc) => [ean, nome, cat, eM, 0, rede, mp, 0, mc, mp, 0, mc, false, mc, mc];
+const coletaRows = () => [
+  LC('2000000000001', 'FRALDA PAMPERS M', 'Higiene', 60, 90, 40, 22), LC('2000000000002', 'FRALDA HUGGIES G', 'Higiene', 55, 80, 44, 25), LC('2000000000003', 'FRALDA BABYSEC P', 'Higiene', 70, 70, 39, 21),
+  LC('2000000000004', 'LENCO UMEDECIDO BABY', 'Higiene', 40, 60, 18, 9), LC('2000000000005', 'MAMADEIRA BEBE 240ML', 'Higiene', 35, 50, 30, 15),
+  LC('2000000000006', 'SHAMPOO SEDA 325ML', 'Higiene', 50, 70, 16, 8), LC('2000000000007', 'CONDICIONADOR SEDA 325ML', 'Higiene', 45, 65, 17, 8.5), LC('2000000000008', 'DESODORANTE REXONA', 'Higiene', 44, 60, 15, 7),
+  LC('2000000000009', 'SABONETE DOVE', 'Higiene', 60, 40, 5, 2.4), LC('2000000000010', 'HIDRATANTE NIVEA', 'Beleza', 30, 30, 28, 15),
+  LC('2000000000011', 'ESMALTE ENCALHADO A', 'Beleza', 50, 0, 35, 14), LC('2000000000012', 'ESMALTE ENCALHADO B', 'Beleza', 45, 0, 45, 18), LC('2000000000013', 'MASCARA EXCESSO C', 'Beleza', 100, 10, 30, 10), LC('2000000000014', 'ESTOJO ENCALHADO D', 'Beleza', 60, 0, 50, 20),
+  LC('2000000000015', 'SHAMPOO EM RUPTURA', 'Higiene', 2, 200, 20, 9),          /* curva A com 2 unidades: nunca entra em promoção */
+  LC('2000000000016', 'XAROPE DA TOSSE 120ML', 'Medicamentos', 30, 100, 20, 8)    /* fora do pool da coleta: não é elegível */
+];
+const elegiveis = ['2000000000001', '2000000000002', '2000000000003', '2000000000004', '2000000000005', '2000000000006', '2000000000007', '2000000000008', '2000000000009', '2000000000010', '2000000000011', '2000000000012', '2000000000013', '2000000000014', '2000000000015'];
+const agoraC = Date.parse('2026-12-13T15:00:00Z');                       /* domingo; meio-dia em Brasília, sem virar o dia em nenhum fuso */
+const roDe = (coletadoEm = '2026-12-13T12:00:00Z', rows = coletaRows()) => resposta({ coletadoEm, linhas: rows.length, rows, relatorio: { prior: elegiveis.map(ean => ({ ean })) } }, 'M', agoraC);
+
+test('coleta: sem base manual nenhuma, o agente propõe com o estoque coletado e só com itens elegíveis, acima do piso, em ,90 e fora de ruptura', () => {
+  const ro = roDe(), r = G.propor({ loja: 'M', a: null, ro, campanhas: [], hoje: HOJE, estoqueEm: '' });
+  assert.equal(r.bloqueio, null); assert.equal(r.origem, 'coleta'); assert.equal(r.em, HOJE);
+  assert.ok(r.propostas.length >= 3, r.propostas.map(p => p.nome).join('; ') + ' | ' + JSON.stringify(r.semItens));
+  const linhas = r.propostas.flatMap(p => p.linhas);
+  assert.ok(linhas.length > 8 && linhas.every(l => l.origem === 'coleta' && l.custo > 0 && l.por < l.de));
+  assert.ok(!linhas.some(l => /XAROPE/.test(l.desc)), 'item que a coleta não marcou como elegível não entra');
+  assert.ok(!linhas.some(l => /EM RUPTURA/.test(l.desc)), 'item de curva A com 2 unidades não é promovido: repor antes');
+  r.propostas.forEach(p => p.linhas.forEach(l => { assert.equal(Math.round(l.por * 100) % 100, 90); assert.ok(l.por >= l.custo / (1 - P.REGRAS[p.regra].margemMin) - 0.005, `${l.desc} acima do piso`); }));
+  const queima = r.propostas.find(p => p.tipo === 'Queima de estoque');
+  assert.ok(queima, 'estoque parado ou em excesso vira proposta de queima, que escolhe os itens antes das campanhas de categoria');
+  assert.ok(queima.linhas.length === 4 && queima.linhas.every(l => ['parado', 'queima'].includes(l.papel)) && queima.linhas.every(l => /ENCALHADO|EXCESSO/.test(l.desc)), 'os quatro itens sem giro ou em excesso, nenhum a mais');
+  assert.ok(r.propostas.every((p, i, a) => !i || a[i - 1].inicio <= p.inicio), 'a tela lista as propostas em ordem de data');
+  const outros = r.propostas.filter(p => p !== queima).flatMap(p => p.linhas); assert.ok(!outros.some(l => /ENCALHADO|EXCESSO/.test(l.desc)), 'campanhas de categoria da mesma semana não repetem o que a queima levou');
+  assert.ok(linhas.every(l => l.estoque > 0 && l.rate60 >= 0), 'a linha leva estoque e giro por dia para a cesta');
+});
+
+test('coleta velha não propõe preço sozinha; com base manual mais nova, a base assume; com empate, a coleta ganha', () => {
+  const velha = roDe('2026-12-10T12:00:00Z'); assert.equal(velha.desatualizada, true);
+  const so = G.propor({ loja: 'M', a: null, ro: velha, campanhas: [], hoje: HOJE, estoqueEm: '' });
+  assert.match(so.bloqueio, /mais de 36 horas/); assert.deepEqual(so.propostas, []);
+  const a = analise(), comBase = G.propor({ loja: 'M', a, ro: velha, campanhas: [], hoje: HOJE, estoqueEm: '2026-12-13' });
+  assert.equal(comBase.origem, 'base', 'a coleta de 3 dias atrás perde para o estoque importado hoje');
+  const empate = G.propor({ loja: 'M', a, ro: roDe(), campanhas: [], hoje: HOJE, estoqueEm: '2026-12-13' }); assert.equal(empate.origem, 'coleta');
+  const baseNova = G.propor({ loja: 'M', a, ro: roDe('2026-12-12T12:00:00Z'), campanhas: [], hoje: HOJE, estoqueEm: '2026-12-13' }); assert.equal(baseNova.origem, 'base', 'estoque importado mais novo que a coleta vale mais');
+  const semPool = G.propor({ loja: 'M', a: null, ro: resposta({ coletadoEm: '2026-12-13T12:00:00Z', linhas: 2, rows: coletaRows(), relatorio: { prior: [] } }, 'M', agoraC), campanhas: [], hoje: HOJE, estoqueEm: '' });
+  assert.match(semPool.bloqueio, /nenhum item elegível/);
+});
+
+test('coleta: a rotina da semana e o que já existe valem igual; itens de campanha vigente não se repetem', () => {
+  const ro = roDe(), sem = G.propor({ loja: 'M', a: null, ro, campanhas: [], hoje: HOJE, estoqueEm: '' });
+  const bebe = sem.propostas.find(p => p.tipo === 'Segunda do Bebê'); assert.ok(bebe && bebe.linhas.length >= 3, 'fraldas e lenços entram na Segunda do Bebê');
+  const usados = bebe.linhas.slice(0, 2).map(l => ({ b: l.b, d: l.desc }));
+  const r = G.propor({ loja: 'M', a: null, ro, hoje: HOJE, estoqueEm: '', campanhas: [camp({ tipo: 'Corta Preço', status: 'publicada', inicio: '2026-12-13', fim: '2026-12-20', itens: usados })] });
+  const b2 = r.propostas.find(p => p.tipo === 'Segunda do Bebê');
+  assert.ok(!b2 || !b2.linhas.some(l => usados.some(u => u.b === l.b)), 'item já numa campanha publicada do período fica de fora');
+});
+
+test('plano com coleta: fontes sem alarme falso para a base manual, diagnóstico completo na tela e método honesto', () => {
+  const ro = roDe(), pl = G.plano({ loja: 'M', data: { estoqueEm: '', cobertura: null, campanhas: [] }, a: null, ro, hoje: HOJE, now: new Date(agoraC) });
+  const f = Object.fromEntries(pl.fontes.map(x => [x.id, x]));
+  assert.equal(f.rotor.estado, 'ok'); assert.match(f.rotor.texto, /Coleta de 3 horas atrás/); assert.equal(f.estoque.estado, 'ok'); assert.match(f.estoque.texto, /Não é necessária/); assert.match(f.estoque.nome, /opcional/);
+  assert.ok(pl.diagnostico && pl.diagnostico.totais.itensComSaldo === 16 && pl.diagnostico.abc.A.itens >= 1);
+  const esc = s => String(s).replace(/[&<>"\x27]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "\x27": '&#39;' }[c]));
+  const h = { banner: (i, t) => `<h3>${esc(t)}</h3>`, esc, brl: v => 'R$ ' + Number(v).toFixed(2).replace('.', ','), kpi: (t, v, s) => `<div class="kpi">${esc(t)}|${esc(v)}|${esc(s)}</div>` };
+  const html = G.html(pl, h);
+  ['Diagnóstico do estoque', 'Curva ABC', 'Categorias', 'Listas de trabalho', 'Capital em estoque', 'Excesso certo', 'Margem do sortimento', 'reponha antes de promover', 'Risco de ruptura'].forEach(t => assert.ok(html.includes(t), `a tela mostra: ${t}`));
+  assert.match(html, /Propostas feitas com o estoque coletado automaticamente/); assert.match(html, /giro de 90 dias vem da rede inteira/); assert.match(html, /não os inventa/);
+  assert.ok(html.includes('SHAMPOO EM RUPTURA'), 'a ruptura aparece como alerta de reposição, não como promoção');
+  const prop = pl.agenda.propostas.flatMap(p => p.linhas); assert.ok(!prop.some(l => /EM RUPTURA/.test(l.desc)));
+  const semColeta = G.plano({ loja: 'M', data: { estoqueEm: '', cobertura: null, campanhas: [] }, a: null, ro: { loja: 'M', disponivel: false }, hoje: HOJE, now: new Date(agoraC) });
+  assert.equal(semColeta.diagnostico, null); assert.equal(semColeta.fontes.find(x => x.id === 'rotor').estado, 'sem'); assert.ok(G.html(semColeta, h).includes('Sem estoque coletado nem importado'));
 });

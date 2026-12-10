@@ -9,6 +9,7 @@ const P = require('../lib/promo-store');
 const R = require('../lib/rotor-cloud');
 const I = require('../lib/rotor-inventario');
 const D = require('../lib/rotor-rascunho');
+const A = require('../lib/rotor-analise');
 const { send, readJson, query, sameSiteRequest, handle } = require('../lib/http');
 const { authUser } = require('../lib/guard');
 
@@ -22,6 +23,11 @@ module.exports = handle(async (req, res) => {
       if(!['M','F'].includes(q.loja))return send(res,400,{error:'Selecione uma das duas farmácias.'});
       await P.needLoja(repo,user,q.loja);
       return send(res,200,D.montar(q.loja,await R.backend().baseRascunho(q.loja),q.regra),{'Cache-Control':'no-store'});
+    }
+    if(q.acao==='agente'){
+      if(!['M','F'].includes(q.loja))return send(res,400,{error:'Selecione uma das duas farmácias.'});
+      await P.needLoja(repo,user,q.loja);
+      return send(res,200,A.resposta(await R.backend().inventarioCompleto(q.loja),q.loja),{'Cache-Control':'no-store'});
     }
     if(q.acao==='estoque-rotor'){
       if(!['M','F'].includes(q.loja))return send(res,400,{error:'Selecione uma das duas farmácias.'});

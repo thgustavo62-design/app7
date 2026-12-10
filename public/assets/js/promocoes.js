@@ -132,10 +132,13 @@
     }catch(e){if(box.isConnected)box.innerHTML='<p class="notice">'+esc(e.message||"Não foi possível carregar o rascunho.")+'</p>';}
   }
 
+  /* item da cesta: o da base manual ou, para quem veio do estoque coletado, o resumo guardado na própria linha */
+  const itemSnap = l => (l.snap ? { barras: l.b, desc: l.snap.d, cat: l.snap.cat || "Outros", preco: l.snap.preco, custo: l.snap.custo > 0 ? l.snap.custo : null, papel: l.snap.papel || "", estoque: l.snap.estoque, rate60: l.snap.rate60 || 0, origem: l.snap.origem || "coleta" } : null);
+  const itemDaCesta = (by, l) => by.get(l.b) || itemSnap(l);
   function campaignView(c) {
     const a = c.a, cart = cartOf(ui.loja), camp = cart.camp, rg = P.REGRAS[camp.regra] || P.REGRAS.padrao;
     const by = new Map(a.items.map(i => [i.barras, i]));
-    const linhas = cart.linhas.map(l => ({ l, item: by.get(l.b) })).filter(x => x.item);
+    const linhas = cart.linhas.map(l => ({ l, item: itemDaCesta(by, l) })).filter(x => x.item);
     const dias = camp.inicio && camp.fim && camp.fim >= camp.inicio ? Math.round((P.day(camp.fim) - P.day(camp.inicio)) + 1) : 7;
     const tot = P.campaignTotals(linhas.map(x => ({ item: x.item, por: x.l.por })), rg, dias);
     const bf = P.briefing(camp, linhas.map(x => ({ item: x.item, por: x.l.por })), rg);
@@ -431,14 +434,14 @@
   async function agenteHtml(c) {
     if (!root.N7PromoAgente) return '<p class="notice">O agente não carregou. Recarregue a página.</p>';
     const temRotor = ["M", "F"].includes(ui.loja);
-    let rotor = null;
-    if (temRotor) { try { rotor = (await api("/api/promo?acao=rotor&loja=" + encodeURIComponent(ui.loja))).snapshot; } catch (e) { /* sem coleta: o agente diz que está sem dado */ } }
-    planoAg = root.N7PromoAgente.plano({ loja: ui.loja, data: c.data, a: c.a, rotor, temRotor });
-    return root.N7PromoAgente.html(planoAg, { banner: H.banner, esc, brl });
+    let ro = null;
+    if (temRotor) { try { ro = await api("/api/promo?acao=agente&loja=" + encodeURIComponent(ui.loja)); } catch (e) { /* sem coleta ou sem rede: o agente diz que está sem dado e usa a base manual, se houver */ } }
+    planoAg = root.N7PromoAgente.plano({ loja: ui.loja, data: c.data, a: c.a, ro, temRotor });
+    return root.N7PromoAgente.html(planoAg, { banner: H.banner, esc, brl, kpi: H.kpi });
   }
   function abrirCampanha(c, id) {
     const x = c.data.campanhas.find(y => y.id === id); if (!x) return;
-    saveCart(ui.loja, { camp: { id: x.id, v: x.v, nome: x.nome, tipo: x.tipo, regra: x.regra, inicio: x.inicio, fim: x.fim, status: x.status }, linhas: x.itens.map(i => ({ b: i.b, por: i.por })) });
+    saveCart(ui.loja, { camp: { id: x.id, v: x.v, nome: x.nome, tipo: x.tipo, regra: x.regra, inicio: x.inicio, fim: x.fim, status: x.status }, linhas: x.itens.map(i => ({ b: i.b, por: i.por, snap: { d: i.d, cat: i.cat, preco: i.de, custo: i.c, papel: i.papel, estoque: i.e, rate60: i.r, origem: "salva" } })) });
     location.hash = "#promocoes/campanha";
   }
   function wireAgente(view, c) {
@@ -449,7 +452,7 @@
         const p = planoAg && planoAg.agenda.propostas[Number(b.dataset.agMontar)]; if (!p) return;
         const atual = cartOf(ui.loja);
         if (atual.linhas.length && !armado) { armado = true; b.textContent = "Substituir a cesta atual?"; setTimeout(() => { armado = false; b.textContent = "Montar rascunho"; }, 4000); return; }
-        saveCart(ui.loja, { camp: { id: "", v: "", nome: p.nome, tipo: p.tipo, regra: p.regra, inicio: p.inicio, fim: p.fim, status: "rascunho" }, linhas: p.linhas.map(l => ({ b: l.b, por: l.por })) });
+        saveCart(ui.loja, { camp: { id: "", v: "", nome: p.nome, tipo: p.tipo, regra: p.regra, inicio: p.inicio, fim: p.fim, status: "rascunho" }, linhas: p.linhas.map(l => ({ b: l.b, por: l.por, snap: { d: l.desc, cat: l.cat, preco: l.de, custo: l.custo, papel: l.papel, estoque: l.estoque, rate60: l.rate60, origem: l.origem } })) });
         H.toast("Rascunho montado. Revise e salve em Montar campanha.");
         location.hash = "#promocoes/campanha";
       };
@@ -502,7 +505,7 @@
       $$("[data-por]", view).forEach(i => i.addEventListener("change", () => { const l = cart.linhas.find(x => x.b === i.dataset.por), n = Number(String(i.value).replace(",", ".")); if (l && isFinite(n) && n > 0) { l.por = Math.round(n * 100) / 100; saveCart(ui.loja, cart); } redraw(); }));
       $$("[data-rm]", view).forEach(b => { b.onclick = () => { cart.linhas = cart.linhas.filter(x => x.b !== b.dataset.rm); saveCart(ui.loja, cart); redraw(); }; });
       const by = new Map(c.a.items.map(i => [i.barras, i])), rg = P.REGRAS[camp.regra] || P.REGRAS.padrao;
-      const lin = () => cart.linhas.map(l => ({ item: by.get(l.b), por: l.por })).filter(x => x.item);
+      const lin = () => cart.linhas.map(l => ({ item: itemDaCesta(by, l), por: l.por })).filter(x => x.item);
       $("#pc-copy", view).onclick = async () => { const bf = P.briefing(camp, lin(), rg); try { await navigator.clipboard.writeText(bf.tsv); H.toast(`Briefing copiado (${bf.ok.length} itens)`); } catch (e) { H.toast("Não consegui copiar. Use Baixar CSV."); } };
       $("#pc-csv", view).onclick = () => { const bf = P.briefing(camp, lin(), rg), csv = "﻿" + [bf.head].concat(bf.rows).map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(";")).join("\r\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = `Briefing_${(camp.nome || "campanha").replace(/[^A-Za-z0-9]+/g, "_")}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); };
       $("#pc-new", view).onclick = () => { saveCart(ui.loja, { camp: { id: "", v: "", nome: "", tipo: "Corta Preço", regra: "corta", inicio: "", fim: "", status: "rascunho" }, linhas: [] }); redraw(); };
@@ -514,7 +517,7 @@
         sv.disabled = true;
         try {
           const r = await api("/api/promo", { action: "campanha", loja: ui.loja, id: camp.id || undefined, v: camp.v || undefined, nome: camp.nome, tipo: camp.tipo, regra: camp.regra, inicio: camp.inicio, fim: camp.fim, status: camp.status, totais: tot,
-            itens: l.map(x => ({ b: x.item.barras, d: x.item.desc, cat: x.item.cat, de: x.item.preco, por: x.por, c: x.item.custo, papel: x.item.papel })) });
+            itens: l.map(x => ({ b: x.item.barras, d: x.item.desc, cat: x.item.cat, de: x.item.preco, por: x.por, c: x.item.custo, papel: x.item.papel, ...(x.item.estoque != null ? { e: x.item.estoque } : {}), ...(x.item.rate60 ? { r: x.item.rate60 } : {}) })) });
           camp.id = r.id; camp.v = r.v; saveCart(ui.loja, cart); bust(ui.loja); H.toast("Campanha salva na planilha."); redraw();
         } catch (e) { H.toast(e.message); sv.disabled = false; }
       };
@@ -522,7 +525,7 @@
     if (tab === "campanhas") {
       $$("[data-open]", view).forEach(b => { b.onclick = () => {
         const x = c.data.campanhas.find(y => y.id === b.dataset.open); if (!x) return;
-        saveCart(ui.loja, { camp: { id: x.id, v: x.v, nome: x.nome, tipo: x.tipo, regra: x.regra, inicio: x.inicio, fim: x.fim, status: x.status }, linhas: x.itens.map(i => ({ b: i.b, por: i.por })) });
+        saveCart(ui.loja, { camp: { id: x.id, v: x.v, nome: x.nome, tipo: x.tipo, regra: x.regra, inicio: x.inicio, fim: x.fim, status: x.status }, linhas: x.itens.map(i => ({ b: i.b, por: i.por, snap: { d: i.d, cat: i.cat, preco: i.de, custo: i.c, papel: i.papel, estoque: i.e, rate60: i.r, origem: "salva" } })) });
         location.hash = "#promocoes/campanha";
       }; });
       $$("[data-st]", view).forEach(b => { b.onclick = async () => {
