@@ -52,3 +52,16 @@ test('montagem automática sem planilha, com estados vazios, antigos e erro',asy
   assert.match(elementos['[data-rotor-status]'].textContent,/Não consegui ler/);
   assert.doesNotMatch(elementos['[data-rotor-body]'].innerHTML,/Coleta desatualizada/);
 });
+
+
+test('separa estoque a revisar, sem recomendar medicamento ou preço',()=>{
+  const {rotor}=require('../public/assets/js/rotor-promocoes');
+  const item={ean:'1234567890123',nome:'Fralda descartável infantil',categoria:'',ms:'',tarja:'',controle:'',receita:'',rede:0,M:8,F:0,preco:10};
+  const med={...item,ean:'1234567890124',nome:'Shampoo infantil 20 mg',M:5};
+  const registrado={...item,ean:'1234567890125',ms:'12345678',M:4};
+  const r=rotor([item,med,registrado],'M');
+  assert.equal(r.comSaldo,3);
+  assert.deepEqual(r.prior,[]);
+  assert.deepEqual(r.revisao,[{ean:item.ean,nome:item.nome,categoria:'Higiene',saldo:8,rede:0}]);
+  assert.equal(rotor([item,med,registrado],'F').revisao.length,0);
+});
