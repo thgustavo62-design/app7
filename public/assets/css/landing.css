@@ -210,11 +210,16 @@ h1, h2, h3 { font-family: var(--f); letter-spacing: -.03em; line-height: 1.08; }
 .check { position: absolute; right: 14px; bottom: 14px; width: 28px; height: 28px; border-radius: 50%; background: var(--green); } .check::after { content: ""; position: absolute; left: 10px; top: 5px; width: 6px; height: 12px; border: solid #06150f; border-width: 0 3px 3px 0; transform: rotate(45deg); }
 
 /* galeria de bastidores (aparece com fotos) */
-.gallery { columns: 3 280px; column-gap: 16px; }
-.gallery figure { break-inside: avoid; margin-bottom: 16px; position: relative; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: var(--card); }
-.gallery img { width: 100%; height: auto; transition: transform .6s; }
-.gallery figure:hover img { transform: scale(1.04); }
-.gallery figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 36px 16px 14px; font-size: 13px; font-weight: 600; background: linear-gradient(180deg, transparent, rgba(5, 6, 12, .85)); }
+.gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 210px)); justify-content: center; gap: 20px; padding-bottom: 14px; }
+.gallery figure { margin: 0; position: relative; aspect-ratio: 4 / 5; border-radius: 20px; overflow: hidden; border: 1px solid #343862; background: var(--card); box-shadow: 0 30px 60px -34px rgba(116, 67, 216, .7); transition: transform .35s, box-shadow .35s, border-color .35s; }
+.gallery figure:nth-child(even) { transform: translateY(14px); }
+.gallery figure:hover { transform: translateY(-6px) rotate(-1deg); border-color: #5b5fa8; box-shadow: 0 36px 66px -30px rgba(116, 67, 216, .95); }
+.gallery img { width: 100%; height: 100%; object-fit: cover; transition: transform .6s; }
+.gallery figure:hover img { transform: scale(1.05); }
+.gallery figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 14px 12px; font-size: 12.5px; font-weight: 700; line-height: 1.3; background: linear-gradient(180deg, transparent, rgba(5, 6, 12, .9)); opacity: 0; transform: translateY(6px); transition: opacity .3s, transform .3s; }
+.gallery figure:hover figcaption, .gallery figure:focus-within figcaption { opacity: 1; transform: none; }
+@media (hover: none) { .gallery figcaption { opacity: 1; transform: none; } }
+.gallery-cta { text-align: center; margin-top: 38px; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; max-width: 920px; margin: 0 auto; }
 .chip-s, .chips .chip { position: static; animation: none; }

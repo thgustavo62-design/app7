@@ -1,1 +1,17 @@
-[]
+[
+  {
+    "src": "feed-falta-de-conteudo.jpg",
+    "alt": "Post da Nova7: \"O problema não é a falta de conteúdo\", em letras grandes sobre fundo escuro",
+    "caption": "O problema não é a falta de conteúdo"
+  },
+  {
+    "src": "feed-mais-que-posts.jpg",
+    "alt": "Post da Nova7: \"Mais que posts, uma estratégia\", com um celular mostrando o feed",
+    "caption": "Mais que posts, uma estratégia"
+  },
+  {
+    "src": "feed-nova7-abertura.jpg",
+    "alt": "Vinheta de abertura da Nova7 com a logo sobre fundo escuro",
+    "caption": "Vinheta: o novo começa agora"
+  }
+]
