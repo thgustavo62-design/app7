@@ -100,6 +100,38 @@
   }
 
   /* ---------- montar campanha ---------- */
+  /* Rascunho automático, isolado das campanhas já salvas. */
+  async function carregarRascunho(view,loja,regra) {
+    const box=$("#pc-rotor-rascunho",view);
+    if(!box)return;
+    try{
+      const r=await api("/api/promo?acao=rascunho-rotor&"+new URLSearchParams({loja,regra}));
+      if(!box.isConnected||r.loja!==loja)return;
+      const centavos=n=>n==null?"—":brl(n/100);
+      const data=r.coletadoEm?new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"}).format(new Date(r.coletadoEm)):"—";
+      const nota='<p class="src">Base: estoque da filial e giro de 90 dias da rede. O menor preço vigente entre venda e promoção é a referência. Não salva, não publica nem altera preços.</p>';
+      if(r.estado==="semColeta"||r.estado==="desatualizado"){
+        box.innerHTML=nota+'<p class="notice info">'+(r.estado==="semColeta"?"Ainda não há coleta integral disponível.":"A última coleta está desatualizada. Aguarde a próxima antes de sugerir preços.")+'</p>';
+        return;
+      }
+      const c=r.counters;
+      const resumo='<p class="src">Coleta '+esc(data)+' (Brasília) · '+int(r.revisados)+' candidatos com cadastro validado avaliados · piso de '+int(r.margemMin)+'% de margem bruta e R$ 3 de lucro bruto por unidade.</p>';
+      const excluidos='<p class="src">'+int(c.semCusto)+' sem custo da última entrada · '+int(c.semPreco)+' sem preço válido · '+int(c.semDesconto)+' sem desconto real com os limites da regra · '+int(c.inconsistente)+' com dados inconsistentes. Itens sem categoria ou situação fiscal conferida não entram nesta análise.</p>';
+      const cobertura='<p class="src">'+(r.estoque==null?'':int(r.estoque)+' produtos com saldo na filial. ')+(r.foraCadastro==null?'':int(r.foraCadastro)+' itens de baixo giro ficaram fora por categoria/cadastro não elegível.')+'</p>';
+      if(!r.itens.length){const motivo=r.revisados ? (c.semCusto ? 'Confira o custo da última entrada dos candidatos marcados como sem custo.' : 'Confira se há margem e desconto real em relação ao preço vigente.') : 'Confira em Candidatos quais itens ficaram em revisão de categoria ou cadastro. O estoque continua disponível.';box.innerHTML=nota+resumo+cobertura+'<p class="notice info">Nenhuma oferta segura para rascunhar. '+esc(motivo)+'</p>'+excluidos;return;}
+      const cols=["Produto / EAN","Saldo na loja","Vendidos na rede (90 dias)","Custo da última entrada","Preço de venda","Promoção vigente","Preço sugerido","Desconto","Margem bruta"];
+      const vals=x=>[x.nome+" · "+x.ean,int(x.saldo),int(x.rede90),centavos(x.custo),centavos(x.precoVenda),centavos(x.precoPromo),centavos(x.preco),dec(x.descontoPct,1)+"%",dec(x.margemPct,1)+"%"];
+      const rows=r.itens.map(x=>'<tr>'+vals(x).map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
+      box.innerHTML=nota+resumo+cobertura+'<p><b>'+esc(r.titulo)+'</b> · '+int(r.itens.length)+' de '+int(r.total)+' ofertas possíveis. Confira saldo, validade, apresentação e preço antes de publicar.</p>'+
+        '<div class="table-wrap"><table><thead><tr>'+cols.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+excluidos+
+        '<button type="button" class="btn sm" data-rascunho-copiar>Copiar rascunho para revisão</button>';
+      $("[data-rascunho-copiar]",box).onclick=async()=>{
+        const msg=[r.titulo+" · "+clientOf(loja).name,"Coleta: "+data+" · proposta ainda não aprovada",...r.itens.map(x=>"EAN "+x.ean+" · "+x.nome+" · "+centavos(x.atual)+" por "+centavos(x.preco)+" · saldo "+int(x.saldo))].join("\n");
+        try{await navigator.clipboard.writeText(msg);H.toast("Rascunho copiado para revisão.");}catch{H.toast("Não consegui copiar. Os itens continuam visíveis no painel.");}
+      };
+    }catch(e){if(box.isConnected)box.innerHTML='<p class="notice">'+esc(e.message||"Não foi possível carregar o rascunho.")+'</p>';}
+  }
+
   function campaignView(c) {
     const a = c.a, cart = cartOf(ui.loja), camp = cart.camp, rg = P.REGRAS[camp.regra] || P.REGRAS.padrao;
     const by = new Map(a.items.map(i => [i.barras, i]));
@@ -109,6 +141,7 @@
     const bf = P.briefing(camp, linhas.map(x => ({ item: x.item, por: x.l.por })), rg);
     const prob = new Map(bf.problemas.map(p => [p.item.barras, p.motivos]));
     return `
+      ${["M","F"].includes(ui.loja) ? '<div class="panel">'+H.banner("tag","Rascunho automático do Rotor","propostas para revisão")+'<div id="pc-rotor-rascunho" class="panel-body" aria-live="polite"><p class="src">Conferindo a coleta e a margem…</p></div></div>' : ""}
       <div class="grid g2" style="align-items:start">
         <div class="panel">${H.banner("tag", "Campanha", camp.id ? "editando uma campanha salva" : "nova campanha")}
           <div class="panel-body cfg-form">
@@ -432,6 +465,7 @@
     }
     if (tab === "campanha") {
       const cart = cartOf(ui.loja), camp = cart.camp, keep = () => { camp.nome = $("#pc-nome", view).value.trim(); camp.tipo = $("#pc-tipo", view).value; camp.inicio = $("#pc-inicio", view).value; camp.fim = $("#pc-fim", view).value; camp.regra = $("#pc-regra", view).value; camp.status = $("#pc-status", view).value; saveCart(ui.loja, cart); };
+      carregarRascunho(view,ui.loja,camp.regra);
       ["#pc-nome", "#pc-inicio", "#pc-fim", "#pc-status"].forEach(s => $(s, view).addEventListener("change", () => { keep(); redraw(); }));
       $("#pc-tipo", view).onchange = e => { const t = P.CAMPANHAS.find(x => x.tipo === e.target.value); keep(); if (t) { camp.regra = t.regra; saveCart(ui.loja, cart); } redraw(); };
       $("#pc-regra", view).onchange = () => { keep(); redraw(); };
