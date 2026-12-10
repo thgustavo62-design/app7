@@ -120,13 +120,13 @@
       const cobertura='<p class="src">'+(r.estoque==null?'':int(r.estoque)+' produtos com saldo na filial. ')+(r.foraCadastro==null?'':int(r.foraCadastro)+' itens de baixo giro ficaram fora por categoria/cadastro não elegível.')+'</p>';
       if(!r.itens.length){const motivo=r.revisados ? (c.semCusto ? 'Confira o custo da última entrada dos candidatos marcados como sem custo.' : 'Confira se há margem e desconto real em relação ao preço vigente.') : 'Confira em Candidatos quais itens ficaram em revisão de categoria ou cadastro. O estoque continua disponível.';box.innerHTML=nota+resumo+cobertura+'<p class="notice info">Nenhuma oferta segura para rascunhar. '+esc(motivo)+'</p>'+excluidos;return;}
       const cols=["Produto / EAN","Saldo na loja","Vendidos na rede (90 dias)","Custo da última entrada","Preço de venda","Promoção vigente","Preço sugerido","Desconto","Margem bruta"];
-      const vals=x=>[x.nome+" · "+x.ean,int(x.saldo),int(x.rede90),centavos(x.custo),centavos(x.precoVenda),centavos(x.precoPromo),centavos(x.preco),dec(x.descontoPct,1)+"%",dec(x.margemPct,1)+"%"];
+      const vals=x=>[x.nome+" · "+x.ean,int(x.saldo),int(x.rede90),centavos(x.custo)+(x.custoOrigem==='minas-referencia'?' · Minas Farma (referência)':''),centavos(x.precoVenda),centavos(x.precoPromo),centavos(x.preco),dec(x.descontoPct,1)+"%",dec(x.margemPct,1)+"%"];
       const rows=r.itens.map(x=>'<tr>'+vals(x).map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
       box.innerHTML=nota+resumo+cobertura+'<p><b>'+esc(r.titulo)+'</b> · '+int(r.itens.length)+' de '+int(r.total)+' ofertas possíveis. Confira saldo, validade, apresentação e preço antes de publicar.</p>'+
         '<div class="table-wrap"><table><thead><tr>'+cols.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+excluidos+
         '<button type="button" class="btn sm" data-rascunho-copiar>Copiar rascunho para revisão</button>';
       $("[data-rascunho-copiar]",box).onclick=async()=>{
-        const msg=[r.titulo+" · "+clientOf(loja).name,"Coleta: "+data+" · proposta ainda não aprovada",...r.itens.map(x=>"EAN "+x.ean+" · "+x.nome+" · "+centavos(x.atual)+" por "+centavos(x.preco)+" · saldo "+int(x.saldo))].join("\n");
+        const msg=[r.titulo+" · "+clientOf(loja).name,"Coleta: "+data+" · proposta ainda não aprovada",...r.itens.map(x=>"EAN "+x.ean+" · "+x.nome+" · "+centavos(x.atual)+" por "+centavos(x.preco)+" · saldo "+int(x.saldo)+(x.custoOrigem==='minas-referencia'?' · confirmar custo de referência da Minas':''))].join("\n");
         try{await navigator.clipboard.writeText(msg);H.toast("Rascunho copiado para revisão.");}catch{H.toast("Não consegui copiar. Os itens continuam visíveis no painel.");}
       };
     }catch(e){if(box.isConnected)box.innerHTML='<p class="notice">'+esc(e.message||"Não foi possível carregar o rascunho.")+'</p>';}
