@@ -598,6 +598,10 @@
         ${kpi("Instagram · interações", int(sum("igInt", L)), `${delta(pct(sum("igInt", 1), sum("igInt", L)))} · ${(sum("igInt", L) / sum("igViews", L) * 1000).toFixed(2).replace(".", ",")} por mil views`, "eye", sum("igInt", L) >= sum("igInt", 1) ? "green" : "red")}
       </div>
 
+      <div class="panel">${banner("money", "Vendas por semana · ao vivo", "semanas informadas na tela Semana e fechamentos da coleta, até a última semana fechada")}
+        <div class="panel-body"><div class="chart" id="i-live" data-label="Vendas por semana"></div>
+        <p class="src">Este gráfico se atualiza sozinho. Os gráficos e tabelas abaixo são o histórico analisado de 14/08 a 14/11/2026 (dados fixos, vindos dos PDFs e da Meta): servem de referência, não acompanham as semanas novas. Semana sem total aparece como lacuna.</p></div></div>
+
       <div class="grid g2">
         <div class="panel">${banner("money", "Vendas líquidas por janela", "R$ · PDF de vendas das lojas")}
           <div class="panel-body"><div class="legend">${keys.map(b => `<span><i class="sw" style="background:var(${CL[b].color})"></i>${CL[b].name}</span>`).join("")}</div>
@@ -664,6 +668,12 @@
         </div></div>`;
 
     $$("#ins-f button", v).forEach(b => b.onclick = () => { prefs.ins = b.dataset.v; savePrefs(); route(); });
+    const lv = $("#i-live", v);
+    if (lv) {
+      const live = AN.series(allWeeks(), "semana", last, f, r => r.vendas, 12);
+      if (live.some(p => p.valor != null)) C.bars(lv, { cats: live.map(p => dm(p.inicio)), series: [{ name: CL[f].name, color: CL[f].color, values: live.map(p => p.valor) }], fmt: brlK, tipFmt: brl });
+      else lv.parentElement.innerHTML = '<p class="src">Nenhuma semana com vendas totais informadas.</p>';
+    }
     C.bars($("#i-sales"), { cats: D.WINDOWS, series: ser("sales"), fmt: brlK, tipFmt: brl });
     C.lines($("#i-ticket"), { cats: D.WINDOWS, series: ser("ticket"), fmt: x => "R$ " + Math.round(x), tipFmt: brl, height: 190 });
     C.lines($("#i-ig"), { cats: D.WINDOWS, series: ser("igViews"), fmt: k, tipFmt: int });

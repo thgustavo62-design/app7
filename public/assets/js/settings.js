@@ -208,21 +208,52 @@
     });
   }
 
+  /* ---------- coleta automática (Extra Farma): o que chegou, quando, e se a venda da loja casa com o estoque ---------- */
+  const dmx = iso => (iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "");
+  const idadeTxt = iso => { const h = Math.round((Date.now() - Date.parse(iso)) / 3600000); return h < 1 ? "agora há pouco" : h < 48 ? `há ${h} hora${h === 1 ? "" : "s"}` : `há ${Math.round(h / 24)} dias`; };
+  const pctTxt = p => (p == null ? "—" : Math.round(p * 100) + "%");
+  /* r = resposta de /api/promo?acao=agente (ou null se não deu para ler); devolve texto e situação de cada fonte, sem HTML (testável) */
+  function coletaLinhas(r) {
+    if (!r) return { estoque: { txt: "não foi possível ler (sem acesso a esta loja ou sem rede)", st: "p1" }, venda: null, casamento: null };
+    const est = !r.disponivel ? { txt: "nenhuma coleta recebida ainda", st: "p1" }
+      : { txt: `${new Date(r.coletadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} (${idadeTxt(r.coletadoEm)}) · ${Number(r.linhas || 0).toLocaleString("pt-BR")} produtos${r.desatualizada ? " · mais velha que 36 horas: o Agente não propõe preço" : ""}`, st: r.desatualizada ? "p1" : "st-pub" };
+    const lr = r.analise && r.analise.lojaReal;
+    if (!r.disponivel || !lr || !lr.dias) return { estoque: est, venda: { txt: "nenhum dia fechado ainda (conta o fechamento das 22h)", st: "p1" }, casamento: null };
+    const venda = { txt: `${lr.dias} dia(s) fechado(s), de ${dmx(lr.desde)} a ${dmx(lr.ate)} · confiança ${lr.confianca}`, st: lr.dias >= 7 ? "st-pub" : "p1" };
+    const c = lr.casamento || {};
+    const casamento = { txt: `${pctTxt(c.valorCasadoPct)} do valor vendido casou com o estoque (${c.porCodigo || 0} por código, ${c.porDescricao || 0} por descrição, ${c.naoCasou || 0} sem par)`,
+      leitura: lr.usaLoja ? "vale: giro, cobertura, curva e ruptura já são os desta loja" : lr.ativo ? "casou, mas faltam dias: precisa de 7 dias fechados" : "abaixo de 60%: a análise segue com o giro da rede (veja Promoções > Agente, tabela \"Vendidos sem par\")", st: lr.usaLoja ? "st-pub" : "p1" };
+    return { estoque: est, venda, casamento };
+  }
+  function coletaPanel(v) {
+    const host = v.querySelector("#src-coleta"); if (!host) return;
+    const lojas = ["M", "F"].map(k => ({ k, nome: ((C.clients ? C.clients() : []).find(c => c.key === k) || {}).name || k }));
+    const badge = x => (x ? `<span class="badge ${x.st}">${C.esc(x.txt)}</span>` : "");
+    const draw = rs => {
+      host.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Loja</th><th>Estoque coletado</th><th>Venda diária fechada</th><th>Venda × estoque</th></tr></thead><tbody>${lojas.map((l, i) => { const x = coletaLinhas(rs[i]); return `<tr><td><b>${C.esc(l.nome)}</b></td><td>${badge(x.estoque)}</td><td>${x.venda ? badge(x.venda) : "—"}</td><td>${x.casamento ? `${C.esc(x.casamento.txt)}<div class="src">${C.esc(x.casamento.leitura)}</div>` : "—"}</td></tr>`; }).join("")}</tbody></table></div>
+        <p class="src">Quem lê estas fontes: o Agente, a Visão geral, os Candidatos e o Resultado de Promoções; a Central de Inteligência (estoque parado, ruptura, margem, categorias); a página de cada farmácia; Semana, Relatórios e Painel (vendas por semana).</p>`;
+    };
+    host.innerHTML = '<p class="src">Consultando a coleta…</p>';
+    Promise.all(lojas.map(l => fetch("/api/promo?acao=agente&loja=" + encodeURIComponent(l.k), { headers: { "X-N7": "1" } }).then(r => (r.ok ? r.json() : null)).catch(() => null))).then(draw);
+    const b = v.querySelector("#src-coleta-rd"); if (b) b.onclick = () => coletaPanel(v);
+  }
   function sourcesTab(v) {
     const body = v.querySelector("#cfg-body");
     const later = (name, what, need) => `<tr><td><b>${name}</b><div class="src">${what}</div></td><td><span class="badge">em breve</span></td><td>${need}</td></tr>`;
     body.innerHTML = `
       <div class="panel">${C.banner("cal", "Calendário · Central editorial", "lido direto da planilha, com cache de 5 minutos", `<button type="button" class="btn sm primary" id="src-read">Ler agora</button>`)}
         <div class="panel-body" id="src-cal"><p class="src">Lendo a planilha…</p></div></div>
+      <div class="panel">${C.banner("layers", "Coleta automática · Extra Farma", "estoque e venda diária de cada farmácia, chegando sozinhos", `<button type="button" class="btn sm" id="src-coleta-rd">Atualizar</button>`)}
+        <div class="panel-body" id="src-coleta"><p class="src">Consultando…</p></div></div>
       <div class="panel">${C.banner("chart", "Meta · Windsor.ai", "Instagram, Facebook e anúncios de todos os clientes")}
         <div class="panel-body" id="src-windsor"><p class="src">Consultando…</p></div></div>
       <div class="panel">${C.banner("shield", "Banco de dados", "planilha do Google ou Postgres")}
         <div class="panel-body" id="src-db"><p class="src">Consultando…</p></div></div>
       <div class="panel">${C.banner("list", "Outras fontes", "o que ainda será ligado")}
         <div class="table-wrap"><table><thead><tr><th>Fonte</th><th>Situação</th><th>O que precisa</th></tr></thead><tbody>
-          ${later("Vendas das farmácias", "lê o relatório que você joga numa pasta do Drive", "exportação em Excel ou CSV do sistema das lojas")}
           ${later("Segunda-feira automática", "monta a semana, avisa o que falta e gera o PowerPoint", "as duas fontes acima")}
         </tbody></table></div></div>`;
+    coletaPanel(v);
     windsorPanel(v);
     dbPanel(v);
     const draw = (r, plan) => {
@@ -257,5 +288,5 @@
     if (tab === "clientes") clientsTab(view); else if (tab === "fontes") sourcesTab(view); else usersTab(view);
   }
 
-  root.N7Settings = { render, _slug: slug, _newKey: newKey };
+  root.N7Settings = { render, _slug: slug, _newKey: newKey, _coletaLinhas: coletaLinhas };
 })(typeof window !== "undefined" ? window : globalThis);

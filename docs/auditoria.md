@@ -61,10 +61,15 @@ Guardas novas em `tests/interligacao.test.js`: tudo o que os agentes leem de `ct
 - **Campanha → Calendário:** campanha aprovada ou publicada ganha o botão "Criar pauta" (Promoções > Campanhas): uma pauta `P-<loja><nn>` por campanha, com as etapas da arte contadas para trás do início, sem cair no passado. O cérebro avisa quando uma campanha aprovada começa em até 3 dias sem pauta ligada.
 - **PowerPoint da Semana:** novo slide "Resultado das promoções", medido pela venda diária fechada (campanhas que rodaram na semana), com o que não deu para medir dito como falta de dado; a lacuna "margem e lift exigem o PDF analítico" passa a dizer o que foi medido.
 - **Relatório mensal do cliente (Relatórios e PowerPoint):** farmácia com o serviço Promoções ganha a seção "Promoções e preços" (campanhas do mês, quantas foram medidas pela venda diária fechada, unidades e variação sobre o esperado, lista com a leitura de cada uma); a campanha sem dia fechado suficiente é dita como não medida e não entra nas contas; se a busca falhar, o relatório avisa em vez de dizer que não houve campanha.
+- **Configurações > Fontes de dados:** ganhou o painel "Coleta automática · Extra Farma" (estoque coletado com a idade, dias de venda fechados e a taxa de casamento da venda com o estoque, por loja, com a leitura de cada uma); saiu a linha antiga "Vendas das farmácias: em breve", que já não era verdade.
+- **Insights:** o gráfico "Vendas por semana · ao vivo" (semanas informadas e fechamentos da coleta) foi para o topo; o resto da página continua sendo o histórico fixo de 14/08 a 14/11, agora dito na própria tela.
+- **Conferidos e já ligados:** Comercial (retornos na "Minha fila" do Painel e conversão de ficha em cliente) e Autoridade (números lidos pelo cérebro).
+
 
 ### O que continua sem ligação
 
 - **Briefing de arte:** a pauta criada pela campanha aponta para o briefing de Promoções > Montar campanha, mas o briefing (itens e preços) não é anexado à pauta sozinho.
+- **Painel > "Prioridade imediata"** mostra os alertas P0 fixos da auditoria de 10/11 (embutidos no código, sem como marcar como resolvido); o resumo ao vivo da Central de Inteligência fica ao lado. Decisão pendente: trocar pelos achados urgentes do cérebro.
 - **Horário, cesta e fidelização** só existem com a análise profunda do PowerShell (cupom a cupom).
 
 ## Pendências conhecidas
