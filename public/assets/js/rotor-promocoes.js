@@ -6,7 +6,7 @@
   const numero = x => {
     if (typeof x === 'number') return Number.isFinite(x) ? x : null;
     const v = String(x ?? '').trim().replace(/^R\$\s*/, '');
-    if (!/^\d+(?:[.,]\d+)*$/.test(v)) return null;
+    if (!/^-?\d+(?:[.,]\d+)*$/.test(v)) return null;
     const n = Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v);
     return Number.isFinite(n) ? n : null;
   };
@@ -17,11 +17,11 @@
     higiene:'Teste destaque na gôndola ou kit com um complemento de uso diário.',
     conveniencia:'Teste exposição no caixa com poucas unidades, antes de mexer no preço.'
   };
-  function catalogo(rows) {
+  function catalogo(rows, incluirSemEan=false) {
     const h = (rows[0] || []).map(norm);
     if (!headers.every(k => h.filter(x => x === k).length === 1)) throw Error('Use a planilha de Exportar planilha do Catálogo de produtos do Extra Farma.');
     const ci = Object.fromEntries(headers.map(k => [k,h.indexOf(k)]));
-    return rows.slice(1).filter(r => /^\d{8,14}$/.test(String(r[ci.ean] ?? '').trim())).map(r => {
+    return rows.slice(1).filter(r => incluirSemEan || /^\d{8,14}$/.test(String(r[ci.ean] ?? '').trim())).map(r => {
       const g = k => r[ci[k]], str = k => String(g(k) ?? '').trim();
       return {ean:str('ean'),nome:str('descricao big'),categoria:str('categoria'),ms:str('registro ms'),
         tarja:norm(g('tarja')),controle:norm(g('controle')),receita:norm(g('retem receita')),
@@ -107,6 +107,7 @@
     return s;
   }
   const modos = [
+    ['estoque','Estoque por loja','Inventário completo da última exportação.'],
     ['queima','Queima','Saldo parado ou excedente: inclua na revisão, não na campanha, quando o cadastro não estiver conferido.'],
     ['atrair','Atrair','Itens com 12 ou mais unidades vendidas na rede em 90 dias e pelo menos 4 em estoque nesta loja. O giro não é da filial.'],
     ['margem','Margem','Dentro dos candidatos de Queima, mostra os que têm preço atual acima do piso de 10%, calculado pelo último custo.'],
@@ -156,15 +157,53 @@
       const total=r.totalCandidatos ?? r.prior.length;
       status.textContent=reg.origem+' · '+dataColeta.format(new Date(reg.coletadoEm))+' (Brasília) · '+inteiro(reg.linhas)+' produtos no catálogo · '+inteiro(total)+(total===1?' candidato com cadastro conferido.':' candidatos com cadastro conferido.')+' Não é estoque ao vivo.';
       const cats = new Map(modos.flatMap(([m])=>modoDados(r,m).linhas).map(x=>[norm(x.categoria),x.categoria]));
+      const defaultModo='estoque';
       body.innerHTML=(vencida(reg.coletadoEm) ? '<p class="notice info"><b>Coleta desatualizada:</b> mais de '+LIMITE_HORAS+' horas. Confirme o saldo e os preços no Extra Farma antes de agir.</p>' : '')+
         (Number.isSafeInteger(r.comSaldo)?'<p><b>'+inteiro(r.comSaldo)+'</b> produtos com saldo positivo nesta loja.</p>':'')+
         '<p class="src">Saldo da loja selecionada. Vendas dos últimos 90 dias são da rede inteira. O piso usa o custo da última entrada; os sinais não aprovam nem publicam ofertas.</p>'+
-        '<div class="toolbar"><label>Filtro <select data-rotor-modo>'+modos.map(([key,label])=>{const m=modoDados(r,key);return '<option value="'+key+'">'+escap(label)+(m.total===null?' · aguardando coleta':' · '+inteiro(m.total))+'</option>';}).join('')+'</select></label> '+
-        '<label>Categoria <select data-rotor-cat><option value="">Todas as categorias</option>'+[...cats].sort().map(([key,nome])=>'<option value="'+escap(key)+'">'+escap(nome)+'</option>').join('')+'</select></label> '+
+        '<div class="toolbar"><label>Filtro <select data-rotor-modo>'+modos.map(([key,label])=>{const m=modoDados(r,key);return '<option value="'+key+'" '+(key===defaultModo?'selected':'')+'>'+escap(label)+(key==='estoque'?'':m.total===null?' · aguardando coleta':' · '+inteiro(m.total))+'</option>';}).join('')+'</select></label> '+
+        
+        '<label data-rotor-categoria>Categoria <select data-rotor-cat><option value="">Todas as categorias</option>'+[...cats].sort().map(([key,nome])=>'<option value="'+escap(key)+'">'+escap(nome)+'</option>').join('')+'</select></label> '+
+        '<label data-rotor-tipo-saldo>Saldo <select data-rotor-saldo><option value="com">Com estoque</option><option value="todos">Catálogo completo</option><option value="sem">Estoque zerado</option><option value="negativo">Saldo negativo</option><option value="nao-informado">Saldo não informado</option><option value="parado">Com estoque e nenhuma venda na rede</option></select></label> '+
         '<label>Buscar <input data-rotor-q type="search" placeholder="Produto ou EAN"></label></div><div data-rotor-result></div>';
       const m=body.querySelector('[data-rotor-modo]'), cat=body.querySelector('[data-rotor-cat]'), q=body.querySelector('[data-rotor-q]'), out=body.querySelector('[data-rotor-result]');
-      const atualizarLista=()=>resultados(out,r,m.value||'queima',cat.value,norm(q.value));
-      m.onchange=cat.onchange=q.oninput=atualizarLista;
+
+      const saldo=body.querySelector('[data-rotor-saldo]'), catLabel=body.querySelector('[data-rotor-categoria]'), saldoLabel=body.querySelector('[data-rotor-tipo-saldo]');
+      let seq=0, timer, pagina=1;
+      const atual=()=>ativo()&&body.querySelector('[data-rotor-result]')===out;
+      async function atualizarLista(){
+        const id=++seq, modo=m.value||defaultModo;
+        catLabel.hidden=modo==='estoque';saldoLabel.hidden=modo!=='estoque';
+        if(modo!=='estoque'){resultados(out,r,modo,cat.value,norm(q.value));return;}
+        out.innerHTML='<p class="src" role="status">Consultando o estoque desta loja…</p>';
+        try{
+          const query=new URLSearchParams({acao:'estoque-rotor',loja,pagina:String(pagina),saldo:saldo.value||'com',q:q.value||''});
+          const resp=await root.fetch('/api/promo?'+query,{headers:{'X-N7':'1'},credentials:'same-origin',cache:'no-store'});
+          if(!resp.ok)throw Error('estoque');
+          const j=await resp.json();
+          if(j?.loja!==loja||!Array.isArray(j?.itens))throw Error('loja');
+          if(!atual()||id!==seq)return;
+          if(!j.disponivel){
+            out.innerHTML='<p class="notice info">A última coleta trouxe a lista de oportunidades, mas não armazenou o catálogo integral. O inventário completo entra na próxima coleta com a correção. Os outros filtros continuam disponíveis.</p>';
+            return;
+          }
+          const cols=['Descrição do Extra / EAN','Categoria do Extra','Saldo da loja','Vendidos na rede em 90 dias','Preço de venda','Preço de promoção','Custo da última entrada'];
+          const qty=n=>n==null?'Não informado':inteiro(n);
+          const tr=cols=>cols.map(v=>'<td>'+escap(v)+'</td>').join('');
+          const totalPag=Math.max(1,Math.ceil(j.total/j.porPagina));
+          const rows=j.itens.map(x=>'<tr>'+tr([x.nome+(x.ean?' · '+x.ean:''),x.categoria||'Sem categoria',qty(x.saldo),qty(x.rede90),brl(x.precoVenda),brl(x.precoPromocao),brl(x.custoUltimaEntrada)])+'</tr>').join('');
+          out.innerHTML='<p role="status"><b>'+inteiro(j.total)+'</b> produtos neste filtro · catálogo com '+inteiro(j.linhas)+' linhas · '+dataColeta.format(new Date(j.coletadoEm))+' (Brasília).</p>'+
+            (rows?'<div class="table-wrap"><table><thead><tr>'+cols.map(v=>'<th>'+escap(v)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>':'<p class="notice info">Nenhum produto encontrado neste filtro.</p>')+
+            '<div class="toolbar"><button data-estoque-prev class="btn sm" '+(j.pagina<=1?'disabled':'')+'>Anterior</button><span>Página '+inteiro(j.pagina)+' de '+inteiro(totalPag)+'</span><button data-estoque-next class="btn sm" '+(j.pagina>=totalPag?'disabled':'')+'>Próxima</button></div>';
+          out.querySelector('[data-estoque-prev]').onclick=()=>{if(pagina>1){pagina--;atualizarLista();}};
+          out.querySelector('[data-estoque-next]').onclick=()=>{if(pagina<totalPag){pagina++;atualizarLista();}};
+        }catch{
+          if(atual()&&id===seq)out.innerHTML='<p class="notice info">Não foi possível carregar o estoque. Use Atualizar painel para tentar novamente.</p>';
+        }
+      }
+      const trocar=()=>{clearTimeout(timer);pagina=1;atualizarLista();};
+      m.onchange=cat.onchange=saldo.onchange=trocar;
+      q.oninput=()=>{seq++;clearTimeout(timer);pagina=1;timer=setTimeout(atualizarLista,250);};
       atualizarLista();
     }
     async function carregar() {
