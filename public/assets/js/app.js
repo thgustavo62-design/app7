@@ -428,6 +428,17 @@
     const today = toIso(TODAY);
     return `<div class="panel">${banner("list", "Minha fila", `${q.length} etapa(s) comigo`)}<div class="panel-body"><div class="post-list">${q.slice(0, 6).map(x => `<button type="button" class="post-row" data-open="${x.p.code}" style="background:none;text-align:left">${fmtBadge(x.p.format)}<span class="t">${esc(STEP_NAMES[x.st])} · ${esc(x.p.title)}<small>${esc(CL[x.p.b].short)} · ${x.p.code} · ${x.at < today ? `<b style="color:var(--red)">atrasada, era para ${dm(x.at)}</b>` : `até ${DOW[toDate(x.at).getDay()]} ${dm(x.at)}`}</small></span></button>`).join("")}</div>${q.length > 6 ? `<p class="src">e mais ${q.length - 6} etapa(s).</p>` : ""}${retHtml}${tarefas.length ? `<span class="col-title">Tarefas do cérebro</span><div class="post-list">${tarefas.slice(0, 4).map(d => `<a class="post-row" href="#cerebro/radar"><span class="t">${esc(d.titulo)}<small>${d.ate < todayIso ? `<b style="color:var(--red)">vencida, era para ${dm(d.ate)}</b>` : `até ${dm(d.ate)}`}</small></span></a>`).join("")}</div>` : ""}</div></div>`;
   };
+  /* Painel: estoque e campanhas de cada farmácia (resumo do cérebro: coleta automática ou base importada); some se ainda não há resumo */
+  const farmaciasPanel = () => {
+    const sums = window.N7PromoBrain ? Object.values(window.N7PromoBrain.summaries()).filter(x => x && !x.vazio) : [];
+    if (!sums.length) return "";
+    const hoje = toIso(TODAY), rows = sums.map(x => {
+      const ativas = (x.campanhas || []).filter(c => ["aprovada", "publicada"].includes(c.status) && c.inicio && c.inicio <= hoje && (c.fim || c.inicio) >= hoje).length;
+      const fonte = x.origem === "coleta" ? "estoque coletado" : "estoque importado";
+      return `<div class="mrow"><span><b>${esc(x.name)}</b><br><small class="src">${fonte} de ${dm(x.estoqueEm)}</small></span><span style="text-align:right">Parado ${brl(x.capitalParado || 0)} · ruptura ${int(x.ruptura || 0)} · ${ativas ? `${ativas} campanha(s) hoje` : "sem campanha hoje"}</span></div>`;
+    }).join("");
+    return `<div class="panel">${banner("tag", "Farmácias · estoque e campanhas", "o que a coleta mostra agora", `<a class="pill-light" href="#promocoes/agente">Agente</a>`)}<div class="panel-body">${rows}<p class="src">Os alertas fixos da auditoria de 10/11 continuam em <a href="#alertas">Alertas</a>; o que pede ação hoje está em \"O que resolver hoje\", acima.</p></div></div>`;
+  };
   /* ---------- Painel: calendário do mês e cartão Assistente ---------- */
   let calMes = null, calSel = TODAY_ISO;                     /* mês mostrado e dia escolhido; ficam enquanto o app estiver aberto */
   const nomeMes = d => { const t = d.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }).replace(" de ", " "); return t[0].toUpperCase() + t.slice(1); };
@@ -509,7 +520,7 @@
           <div class="table-wrap"><table><thead><tr><th style="width:84px">Data</th><th style="width:96px">Marca</th><th>Pauta</th><th style="width:150px">Status</th></tr></thead><tbody>
           ${week.length ? week.map(p => `<tr data-open="${p.code}" style="cursor:pointer"><td class="num">${DOW[toDate(p.date).getDay()]} ${dm(p.date)}</td><td>${brandBadge(p.b)}</td><td><span class="code">${p.code}</span> ${esc(p.title)}</td><td>${stBadge(p)}</td></tr>`).join("") : `<tr><td colspan="4"><div class="empty">Nenhuma pauta nesta semana.</div></td></tr>`}
           </tbody></table></div></div>` : ""}
-        ${D.ALERTS.length ? `<div class="panel">${banner("alert", "Prioridade imediata", "P0 da auditoria de 10/11", `<a class="pill-light down" href="#alertas">${D.ALERTS.length} alertas</a>`)}
+        ${ACCESS.cerebro() ? farmaciasPanel() : D.ALERTS.length ? `<div class="panel">${banner("alert", "Prioridade imediata", "P0 da auditoria de 10/11", `<a class="pill-light down" href="#alertas">${D.ALERTS.length} alertas</a>`)}
           <div class="panel-body">${D.ALERTS.filter(a => a.p === "P0").map(alertHtml).join("")}</div></div>` : ""}
       </div>
       <div class="grid g2">

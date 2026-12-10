@@ -64,12 +64,12 @@ Guardas novas em `tests/interligacao.test.js`: tudo o que os agentes leem de `ct
 - **Configurações > Fontes de dados:** ganhou o painel "Coleta automática · Extra Farma" (estoque coletado com a idade, dias de venda fechados e a taxa de casamento da venda com o estoque, por loja, com a leitura de cada uma); saiu a linha antiga "Vendas das farmácias: em breve", que já não era verdade.
 - **Insights:** o gráfico "Vendas por semana · ao vivo" (semanas informadas e fechamentos da coleta) foi para o topo; o resto da página continua sendo o histórico fixo de 14/08 a 14/11, agora dito na própria tela.
 - **Conferidos e já ligados:** Comercial (retornos na "Minha fila" do Painel e conversão de ficha em cliente) e Autoridade (números lidos pelo cérebro).
+- **Painel:** o bloco fixo "Prioridade imediata" (alertas P0 de 10/11, embutidos no código) saiu do Painel de quem tem a Central de Inteligência, que já mostra "O que resolver hoje" ao vivo; no lugar entrou "Farmácias · estoque e campanhas" (capital parado, ruptura e campanhas de hoje, da coleta). A lista fixa continua na página Alertas; quem não tem acesso ao cérebro ainda vê o bloco antigo.
 
 
 ### O que continua sem ligação
 
 - **Briefing de arte:** a pauta criada pela campanha aponta para o briefing de Promoções > Montar campanha, mas o briefing (itens e preços) não é anexado à pauta sozinho.
-- **Painel > "Prioridade imediata"** mostra os alertas P0 fixos da auditoria de 10/11 (embutidos no código, sem como marcar como resolvido); o resumo ao vivo da Central de Inteligência fica ao lado. Decisão pendente: trocar pelos achados urgentes do cérebro.
 - **Horário, cesta e fidelização** só existem com a análise profunda do PowerShell (cupom a cupom).
 
 ## Pendências conhecidas
