@@ -1,0 +1,18 @@
+/* A versão compacta só se aplica ao menu fixo de desktop. */
+.sidebar-collapse { display: none; }
+@media (min-width: 901px) {
+  .sidebar-collapse { margin-inline-start: auto; border: 1px solid var(--side-line); background: var(--side-1); color: var(--side-strong); border-radius: 10px; inline-size: 34px; block-size: 34px; flex: none; place-items: center; display: inline-grid; cursor: pointer; }
+  .sidebar-collapse:hover { background: var(--side-hover); }
+  .sidebar-collapse:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+  .sidebar-collapse svg { inline-size: 16px; block-size: 16px; }
+  .sidebar-collapse[aria-expanded="false"] svg { transform: rotate(180deg); }
+  body:not(.is-login) .shell.sidebar-compact { grid-template-columns: 82px minmax(0, 1fr); }
+  .sidebar-compact .side-head { flex-direction: column; justify-content: center; gap: 8px; padding: 14px 4px 10px; }
+  .sidebar-compact .sidebar-collapse { margin-inline-start: 0; }
+  .sidebar-compact .side-title, .sidebar-compact .side-foot, .sidebar-compact .nav-group, .sidebar-compact .nav-sub,
+  .sidebar-compact .nav-count, .sidebar-compact .nav-item > [data-sidebar-label] { display: none; }
+  .sidebar-compact .side-nav { padding: 4px 7px 10px; overflow-x: hidden; }
+  .sidebar-compact .nav-item { min-height: 40px; padding: 8px; justify-content: center; }
+  .sidebar-compact .nav-item.active::before { left: -6px; }
+  .sidebar-compact .subtabs.in-side { display: flex; }
+}
