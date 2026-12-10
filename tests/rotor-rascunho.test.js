@@ -27,7 +27,9 @@ test('cruza somente EANs elegíveis no Postgres e projeta estoque por filial',{s
   const {Pg}=require('../lib/rotor-cloud'), {PgDriver}=require('../lib/pg-driver');
   const driver=new PgDriver(process.env.PG_TEST_URL), dia='2098-10-22';
   // Use uma tabela exclusiva para não disputar a última coleta com outros testes em paralelo.
-  const tabela='n7.rotor_rascunho_teste', pool={query:(sql,args)=>driver.pool.query(sql.replaceAll('rotor_estoque_dia','rotor_rascunho_teste'),args)};
+  const tabela='n7.rotor_rascunho_teste', troca=sql=>sql.replaceAll('rotor_estoque_dia','rotor_rascunho_teste');
+  /* a criação das tabelas (lib/pg-init.js) pede uma conexão do pool, então o embrulho também oferece connect */
+  const pool={query:(sql,args)=>driver.pool.query(troca(sql),args),connect:async()=>{const c=await driver.pool.connect();return {query:(sql,args)=>c.query(troca(sql),args),release:()=>c.release()};}};
   const back=new Pg({pool});
   t.after(async()=>{await driver.pool.query('DROP TABLE IF EXISTS '+tabela);await driver.close();});
   await back.salvar({dia,coletadoEm:'2098-10-23T01:00:00.000Z',linhas:2,
