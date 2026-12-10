@@ -412,7 +412,7 @@
       c = await loadLoja(ui.loja);
       const outra = lojas.find(l => l.key !== ui.loja); if (outra && tab === "visao" && ui.compare && !cache[outra.key]) { try { await loadLoja(outra.key); } catch (e) { /* sem a outra loja */ } }
     } catch (e) { host.innerHTML = `<p class="notice">${esc(e.message)} <button type="button" class="btn sm" id="pm-retry">Tentar de novo</button></p>`; $("#pm-retry", view).onclick = () => draw(view, tab); return; }
-    host.innerHTML = tab === "visao" ? await overview(view, c) : tab === "candidatos" ? candidatesView(c) : tab === "campanha" ? campaignView(c) : tab === "campanhas" ? savedView(c) : tab === "resultado" ? resultView(c) : tab === "analise" ? await analiseView() : importView(c);
+    host.innerHTML = tab === "visao" ? await overview(view, c) : tab === "candidatos" ? (["M","F"].includes(ui.loja) && root.N7Rotor ? '<details><summary>Listas da base histórica</summary><div class="panel-body"><p class="src">Estes filtros usam importações anteriores. O estoque automático de hoje é exibido no Rotor acima.</p>' + (c.a.resumo ? candidatesView(c) : '<p class="notice">Não há resultados na base histórica desta loja.</p>') + '</div></details>' : candidatesView(c)) : tab === "campanha" ? campaignView(c) : tab === "campanhas" ? savedView(c) : tab === "resultado" ? resultView(c) : tab === "analise" ? await analiseView() : importView(c);
     wire(view, tab, c);
   }
 
