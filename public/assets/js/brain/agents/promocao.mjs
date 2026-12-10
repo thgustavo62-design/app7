@@ -18,7 +18,7 @@ export function estoque(ctx) {
     const score = clamp((40 + share * 70 + Math.min(15, preso / 8000)) * conf(s));
     return [F("estoque", `pestoque-${c.key}`, { marca: c.key, nome: c.name, score, tags: ["estoque"], titulo: `${c.name}: ${money(preso)} parados no estoque`,
       detalhe: `${money(s.capitalParado)} em ${s.parados} item(ns) sem nenhuma venda em 90 dias e ${money(s.capitalQueima)} em ${s.queima} item(ns) com 6 meses ou mais de estoque: ${pct(share)} do dinheiro em estoque (a custo).`,
-      evidencia: s.topQueima.map(i => `${i.desc}: ${i.estoque} un. (${money(i.capital)})${i.por ? `, preço de queima sugerido R$ ${i.por.toFixed(2).replace(".", ",")}` : ""}`).concat(confTxt(s) ? [confTxt(s)] : []),
+      evidencia: s.topQueima.map(i => `${i.desc}: ${i.estoque} un. (${money(i.capital)})${i.por ? `, preço de queima sugerido R$ ${i.por.toFixed(2).replace(".", ",")}` : ""}`).concat(confTxt(s) ? [confTxt(s)] : []).concat(s.fonteTxt ? [s.fonteTxt] : []),
       acao: s.nQueima ? `Montar uma campanha de queima com os itens mais caros parados (${s.nQueima} candidatos que respeitam o piso). Piso de 5% na queima; nunca abaixo do custo.` : "Conferir os itens parados: nenhum tem preço de queima acima do piso. Avaliar devolução ou transferência.", link: link(c, "queima") })];
   });
 }
@@ -29,7 +29,7 @@ export function ruptura(ctx) {
     const nA = s.topRuptura.filter(i => i.abc === "A").length;
     return [F("ruptura", `pruptura-${c.key}`, { marca: c.key, nome: c.name, score: clamp((52 + Math.min(24, s.ruptura * 2.5) + (nA ? 8 : 0)) * conf(s)), tags: ["ruptura"], titulo: `${c.name}: ${s.ruptura} item(ns) que vendem bem vão faltar`,
       detalhe: `Itens de classe A ou B (os que mais faturam) com estoque para 15 dias ou menos no ritmo de venda dos últimos 60 dias.`,
-      evidencia: s.topRuptura.map(i => `${i.desc}: ${i.estoque} un. para ~${i.dias} dia(s) (classe ${i.abc})`).concat(confTxt(s) ? [confTxt(s)] : []),
+      evidencia: s.topRuptura.map(i => `${i.desc}: ${i.estoque} un. para ~${i.dias} dia(s) (classe ${i.abc})`).concat(confTxt(s) ? [confTxt(s)] : []).concat(s.fonteTxt ? [s.fonteTxt] : []),
       acao: "Conferir a reposição desses itens hoje, antes de anunciar qualquer promoção neles.", link: link(c, "ruptura") })];
   });
 }
@@ -41,7 +41,7 @@ export function margem(ctx) {
     if (!zero && m.n < 5) return [];
     return [F("margem", `pmargem-${c.key}`, { marca: c.key, nome: c.name, score: clamp(zero ? 80 : 48 + Math.min(20, m.n / 2)), tags: ["margem"], titulo: zero ? `${c.name}: ${m.abaixoCusto} item(ns) com preço de venda no custo ou abaixo` : `${c.name}: ${m.n} item(ns) que vendem com margem abaixo de 12%`,
       detalhe: zero ? "O preço de venda da exportação está igual ou abaixo do último preço de entrada: confira se é preço errado ou custo desatualizado antes de qualquer promoção." : "Itens que vendem, mas deixam menos de 12% de margem sobre a venda.",
-      evidencia: m.itens.map(i => `${i.desc}: margem ${pct(i.margem)} (vendeu ${money(i.v90)} em 90 dias)`), acao: zero ? "Corrigir preço ou custo desses itens no sistema." : "Rever o preço desses itens: o desconto deles já está embutido no dia a dia.", link: link(c, "semDescontoReal") })];
+      evidencia: m.itens.map(i => `${i.desc}: margem ${pct(i.margem)} (${s.fonteTxt ? "receita estimada de" : "vendeu"} ${money(i.v90)} em 90 dias)`).concat(s.fonteTxt ? [s.fonteTxt] : []), acao: zero ? "Corrigir preço ou custo desses itens no sistema." : "Rever o preço desses itens: o desconto deles já está embutido no dia a dia.", link: link(c, "semDescontoReal") })];
   });
 }
 
@@ -78,7 +78,7 @@ export function dadosPromo(ctx) {
     const s = ctx.promo[c.key];
     if (s.vazio) { out.push(F("dados", `pdados-vazio-${c.key}`, { marca: c.key, nome: c.name, score: 70, tags: ["stale"], titulo: `${c.name}: a Central de Promoções ainda não tem estoque e vendas`, detalhe: "Sem a base, o cérebro não vigia estoque parado, ruptura nem margem desta loja.", evidencia: [s.importacoes ? "Há importações, mas sem vendas ou sem estoque" : "Nada importado"], acao: "Importar a exportação de estoque e o analítico de vendas.", link: { route: "promocoes/importar", brand: c.key } })); return; }
     const velEst = s.estoqueEm ? diff(ctx.today, s.estoqueEm) : 999, velVen = diff(ctx.today, s.cobertura.fim);
-    if (velEst > 7) out.push(F("dados", `pdados-estoque-${c.key}`, { marca: c.key, nome: c.name, score: clamp(52 + Math.min(22, (velEst - 7) * 1.5)), tags: ["stale"], titulo: `${c.name}: o estoque importado tem ${velEst >= 999 ? "data desconhecida" : velEst + " dias"}`, detalhe: "Estoque velho distorce meses de estoque, ruptura e preço de queima.", evidencia: [s.estoqueEm ? `Último estoque: ${dm(s.estoqueEm)}` : "Nenhuma data de estoque"], acao: "Importar a exportação de estoque atual.", link: { route: "promocoes/importar", brand: c.key } }));
+    if (velEst > 7) out.push(F("dados", `pdados-estoque-${c.key}`, { marca: c.key, nome: c.name, score: clamp(52 + Math.min(22, (velEst - 7) * 1.5)), tags: ["stale"], titulo: `${c.name}: o estoque ${s.origem === "coleta" ? "coletado" : "importado"} tem ${velEst >= 999 ? "data desconhecida" : velEst + " dias"}`, detalhe: "Estoque velho distorce meses de estoque, ruptura e preço de queima.", evidencia: [s.estoqueEm ? `Último estoque: ${dm(s.estoqueEm)}` : "Nenhuma data de estoque"], acao: "Importar a exportação de estoque atual.", link: { route: "promocoes/importar", brand: c.key } }));
     if (velVen > 8) out.push(F("dados", `pdados-vendas-${c.key}`, { marca: c.key, nome: c.name, score: clamp(58 + Math.min(20, (velVen - 8) * 1.2)), tags: ["stale"], titulo: `${c.name}: as vendas importadas vão só até ${dm(s.cobertura.fim)}`, detalhe: `Faltam ${velVen} dias de vendas: o giro de 60 e 90 dias olha para o passado.`, evidencia: [`Cobertura: ${dm(s.cobertura.inicio)} a ${dm(s.cobertura.fim)}`], acao: "Importar o analítico de vendas dos dias que faltam (sem o dia da emissão, que sai cortado).", link: { route: "promocoes/importar", brand: c.key } }));
     if (s.cobertura.dias < 90) out.push(F("dados", `pdados-curto-${c.key}`, { marca: c.key, nome: c.name, score: s.cobertura.dias < 60 ? 46 : 36, tags: ["curto"], titulo: `${c.name}: histórico de vendas de ${s.cobertura.dias} dias (o ideal é 90)`, detalhe: "Parado e encalhado valem só para o que foi coberto; o giro de 90 dias ainda é parcial.", evidencia: [`Cobertura: ${dm(s.cobertura.inicio)} a ${dm(s.cobertura.fim)}`], acao: "Importar os meses anteriores, em arquivos separados.", link: { route: "promocoes/importar", brand: c.key } }));
     if (s.comEstoque && s.semCusto / s.comEstoque > 0.3) out.push(F("dados", `pdados-custo-${c.key}`, { marca: c.key, nome: c.name, score: 48, tags: ["semcusto"], titulo: `${c.name}: ${s.semCusto} de ${s.comEstoque} itens com estoque estão sem custo`, detalhe: "Sem custo não existe piso: nesses itens não dá para afirmar que o preço respeita a margem mínima.", evidencia: [`${pct(s.semCusto / s.comEstoque)} dos itens com estoque`], acao: "Pedir ao sistema da loja que complete o último preço de entrada.", link: { route: "promocoes/candidatos", brand: c.key, lista: "semCusto" } }));

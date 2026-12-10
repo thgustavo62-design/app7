@@ -161,11 +161,20 @@
       </form>`;
   }
 
+  /* campanhas da Central de Promoções que rodaram na semana (aprovadas, publicadas ou encerradas), por farmácia: o texto sugerido para o fechamento */
+  function promoDaSemana(tipo, inicio) {
+    const sums = (root.N7PromoBrain && root.N7PromoBrain.summaries()) || {}, per = A.period(tipo, inicio), br = s => s.slice(8, 10) + "/" + s.slice(5, 7);
+    const partes = Object.values(sums).map(s => {
+      const l = (s.campanhas || []).filter(c => c.status !== "rascunho" && c.inicio && c.inicio <= per.fim && (c.fim || c.inicio) >= per.inicio);
+      return l.length ? `${s.name}: ${l.map(c => `${c.nome || c.tipo} (${br(c.inicio)}${c.fim && c.fim !== c.inicio ? "–" + br(c.fim) : ""})`).join(", ")}` : "";
+    }).filter(Boolean);
+    return partes.join(" · ").slice(0, 300);
+  }
   function genHtml(tipo, inicio) {
     const g = drafts["__gen|" + tipo + "|" + inicio] || storedGen(tipo, inicio) || { promocao: "", concorrencia: "", decisao: "", rumo: "", notas: "" };
     const rd = readOnly() ? " disabled" : "";
     return `<form id="gen-form" autocomplete="off">
-      <div class="fgrid one">${txt("promocao", "Qual promoção rodou, e a que preço", g.promocao)}${txt("concorrencia", "Concorrência (Inova/Circulista, Indiana, Lavagnoli)", g.concorrencia, "O que publicaram, a que preço, em que dia")}</div>
+      <div class="fgrid one">${txt("promocao", "Qual promoção rodou, e a que preço", g.promocao)}${(() => { const p = promoDaSemana(tipo, inicio); return p ? `<p class="src">Na Central de Promoções, nesta semana: ${esc(p)}${readOnly() || g.promocao ? "" : ` <button type="button" class="btn sm" id="gen-promo-use" data-txt="${esc(p)}">Usar no campo</button>`}. Os preços de cada item estão em <a href="#promocoes/campanhas">Campanhas</a>.</p>` : ""; })()}${txt("concorrencia", "Concorrência (Inova/Circulista, Indiana, Lavagnoli)", g.concorrencia, "O que publicaram, a que preço, em que dia")}</div>
       <fieldset><legend>Fechamento</legend>
         <p class="lbl">Se continuarmos fazendo exatamente o que fazemos hoje, estamos no melhor caminho possível?</p>
         <div class="radio-row"><label class="check"><input type="radio" name="rumo" value="sim"${g.rumo === "sim" ? " checked" : ""}${rd}> Sim</label><label class="check"><input type="radio" name="rumo" value="nao"${g.rumo === "nao" ? " checked" : ""}${rd}> Não</label></div>
@@ -294,6 +303,7 @@
     $("#sem-last", view).onclick = nav(() => { ui.inicio = A.lastClosed(ui.tipo, new Date()); });
     $$("#sem-marca button", view).forEach(b => b.onclick = () => { keep(); ui.marca = b.dataset.v; saveUi(); render(view, H, curSub); });
     $$("#sem-form input, #gen-form input, #gen-form textarea", view).forEach(el => el.addEventListener("change", () => stash(view)));
+    const usar = $("#gen-promo-use", view); if (usar) usar.onclick = () => { const i = $("#gen-form input[name=promocao]", view); if (!i) return; i.value = usar.dataset.txt; i.dispatchEvent(new Event("change")); usar.remove(); };
     $$("[data-paste-read]", view).forEach(b => b.onclick = () => showPaste(view, b.dataset.pasteRead));
     const sv = $("#sem-save", view);
     if (sv) sv.onclick = () => { const n = save(view); if (n === false) return; H.toast(n ? "Salvo na planilha." : "Nada mudou desde o último salvamento."); saveUi(); render(view, H, curSub); };

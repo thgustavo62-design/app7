@@ -303,6 +303,15 @@
   };
 
   /* resumo compacto de uma loja para o cérebro (só números e poucos itens; nada de base inteira) */
+  /* resultado de campanha medido pela venda diária da coleta (col = resposta de acao=resultado-coleta): o mesmo método de sempre, com os dias fechados como cobertura */
+  function resultadoDaColeta(camp, col) {
+    const dias = ((col && col.dias) || []).slice().sort(), runs = [];
+    dias.forEach(d => { const l = runs[runs.length - 1]; if (l && day(l[1]) + 1 === day(d)) l[1] = d; else runs.push([d, d]); });
+    const items = Object.entries((col && col.itens) || {}).map(([b, x]) => ({ barras: b, desc: x.nome, custo: 0, dias: x.d }));
+    const r = resultadoCampanha(camp, items, runs);
+    r.fonte = "coleta"; r.casados = (camp.itens || []).filter(i => items.some(x => x.barras === i.b)).length; r.itensCampanha = (camp.itens || []).length; r.diasFechados = dias.length;
+    return r;
+  }
   function brainSummary(key, name, data, a) {
     const base = { key, name, estoqueEm: data.estoqueEm || "", importacoes: data.importacoes.length, campanhas: data.campanhas.map(c => ({ id: c.id, nome: c.nome, tipo: c.tipo, inicio: c.inicio, fim: c.fim, status: c.status, itens: c.itens.length })) };
     if (!a.resumo) return Object.assign(base, { vazio: true });
@@ -318,5 +327,5 @@
     });
   }
 
-  root.N7Promo = { CADENCIA, brainSummary, CAMPANHAS, lojaProvavel, frasePadrao, briefing, REGRAS, DESC_MAX, PAPEL, CATS: CATS.map(c => c[0]).concat("Outros"), ceil90, categoria, janela, enrich, classify, abc, suggest, analyze, candidatos, campaignTotals, resultadoCampanha, cruzarLojas, day, iso };
+  root.N7Promo = { CADENCIA, resultadoDaColeta, brainSummary, CAMPANHAS, lojaProvavel, frasePadrao, briefing, REGRAS, DESC_MAX, PAPEL, CATS: CATS.map(c => c[0]).concat("Outros"), ceil90, categoria, janela, enrich, classify, abc, suggest, analyze, candidatos, campaignTotals, resultadoCampanha, cruzarLojas, day, iso };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -164,3 +164,16 @@ test('janelas de 60 e 90 dias numa passada dão o mesmo que as janelas separadas
   assert.equal(e.ultVenda, '2026-11-25', 'a última venda é a última data com venda positiva, mesmo depois da referência');
   assert.equal(P.enrich(item('2', { dias: {} }), '2026-11-18', {}).ultVenda, '');
 });
+
+test('resultado pela venda diária da coleta: usa o mesmo método (mesmo dia da semana, fora da campanha), só com dias fechados, e diz de onde veio', () => {
+  const Pm = globalThis.N7Promo;
+  const camp = { id: 'c1', nome: 'Segunda', tipo: 'Corta Preço', inicio: '2026-12-21', fim: '2026-12-21', status: 'publicada', itens: [{ b: '789', d: 'FRALDA M', c: 20, por: 30.9 }, { b: '555', d: 'SEM PAR', c: 5, por: 9.9 }] };
+  const segundas = ['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'], d = { '2026-12-21': [6, 185.4] };
+  segundas.forEach(x => { d[x] = [2, 80]; });
+  const col = { dias: [...segundas, '2026-12-21'], itens: { 789: { nome: 'FRALDA M', via: 'codigo', d } }, semPar: ['555'] };
+  const r = Pm.resultadoDaColeta(camp, col);
+  assert.equal(r.fonte, 'coleta'); assert.equal(r.dias, 1); assert.equal(r.un, 6); assert.equal(r.unBase, 2); assert.equal(r.lift, 2);
+  assert.deepEqual([r.casados, r.itensCampanha, r.diasFechados], [1, 2, 5]); assert.equal(r.porItem.length, 1); assert.equal(r.margem, 185.4 - 20 * 6, 'custo do item da campanha');
+  const sem = Pm.resultadoDaColeta(camp, { dias: ['2026-12-21'], itens: {}, semPar: ['789', '555'] }); assert.equal(sem.dias, 0); assert.equal(sem.un, 0); assert.equal(sem.casados, 0);
+  const aberto = Pm.resultadoDaColeta(camp, { dias: [...segundas], itens: { 789: { nome: 'FRALDA M', d } }, semPar: [] }); assert.equal(aberto.dias, 0, 'o dia da campanha ainda não fechou: não mede');
+});

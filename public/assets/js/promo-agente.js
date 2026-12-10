@@ -118,6 +118,32 @@
     const t = (ro.analise && ro.analise.totais) || {};
     return { origem: "coleta", em: diaLocalDe(ro.coletadoEm), itens, encalhados: (t.parados || 0) + (t.excesso || 0), capitalEncalhado: (t.capitalParado || 0) + (t.capitalExcesso || 0) };
   }
+  /* o resumo que a Central de Inteligência lê (mesma forma do N7Promo.brainSummary), feito a partir do estoque coletado: o cérebro deixa de depender da base manual */
+  function resumoCerebro(ro, base) {
+    const an = ro.analise, t = an.totais, lr = an.lojaReal || {}, L = an.listas, em = diaLocalDe(ro.coletadoEm), usaLoja = !!lr.usaLoja;
+    const pool = ro.pool || [], cat = nome => P().categoria(nome);
+    const queima = pool.filter(i => (i.status === "parado" || i.status === "excesso") && i.sug && i.sug.queima && i.sug.queima.ok).sort((x, y) => (y.capital || 0) - (x.capital || 0));
+    const atrair = pool.filter(i => i.status === "ok" && (i.abcLoja || i.abc) !== "C" && (i.abcLoja || i.abc) !== "Z" && i.sug && i.sug.padrao && i.sug.padrao.ok);
+    const porCat = {}; queima.concat(atrair).forEach(i => { const k = cat(i.nome); porCat[k] = (porCat[k] || 0) + 1; });
+    const margemI = i => (i.margem != null ? i.margem : i.atual > 0 && i.custo > 0 ? (i.atual - i.custo) / i.atual : 0);
+    const itensMargem = (L.abaixoCusto || []).concat(L.margemBaixa || []).filter((i, k, a) => a.findIndex(x => x.ean === i.ean) === k).slice(0, 3).map(i => ({ desc: i.nome, margem: margemI(i), v90: Math.round((i.rede90 || 0) * (i.atual || 0)) }));
+    const fonteTxt = `Fonte: estoque coletado em ${dm(em)}; ${usaLoja ? `giro e curva desta loja, em ${lr.dias} dia(s) de venda fechada` : "giro de 90 dias da rede (as duas lojas), pois esta loja ainda não tem venda diária suficiente"}.`;
+    return Object.assign({}, base, {
+      origem: "coleta", fonteTxt, vazio: false, estoqueEm: em, cobertura: { inicio: diaLocalDe(new Date(Date.parse(ro.coletadoEm) - 89 * DIA).toISOString()), fim: em, dias: 90 },
+      comEstoque: t.itensComSaldo, semCusto: t.semCusto, capitalCusto: t.capitalCusto, capitalParado: t.capitalParado, capitalQueima: t.capitalExcesso, parados: t.parados, queima: t.excesso, ruptura: t.ruptura, margemMedia: t.margemPond,
+      topQueima: queima.slice(0, 3).map(i => ({ desc: i.nome, estoque: i.saldo, capital: i.capital, por: i.sug.queima.por, desconto: i.sug.queima.desconto })),
+      topRuptura: (L.ruptura || []).slice(0, 5).map(i => ({ desc: i.nome, estoque: i.saldo, dias: i.cobLoja != null && usaLoja ? i.cobLoja : i.cobMin, abc: i.abcLoja && usaLoja ? i.abcLoja : i.abc })),
+      margemBaixa: { n: (t.abaixoCusto || 0) + (t.margemBaixaAB || 0), abaixoCusto: t.abaixoCusto || 0, itens: itensMargem },
+      candidatosPorCat: porCat, nQueima: queima.length, nAtrair: atrair.length
+    });
+  }
+  /* a fonte do resumo do cérebro: a coleta, se existe e não é mais velha que a base manual (empate: a coleta); senão a base manual */
+  function resumoDaFonte(manual, ro) {
+    if (!(ro && ro.disponivel && ro.analise && ro.analise.totais)) return manual;
+    const em = diaLocalDe(ro.coletadoEm);
+    if (manual && !manual.vazio && manual.estoqueEm && em && em < dia10(manual.estoqueEm)) return manual;
+    return resumoCerebro(ro, { key: manual.key, name: manual.name, importacoes: manual.importacoes, campanhas: manual.campanhas });
+  }
   /* escolhe a fonte: a coleta (se recente) e a base manual (se tiver), a que tiver o estoque mais novo; a coleta ganha o empate */
   function escolherUniverso({ a, ro, estoqueEm, hoje }) {
     const cand = [];
@@ -260,5 +286,5 @@
     return resumo + org + montar + (pl.diagnostico ? diagnosticoHtml(pl.diagnostico, h) : "") + fon + reg;
   }
 
-  root.N7PromoAgente = { LIMITES, EXCLUIDAS, REGRAS_FIXAS, fontes, organizar, propor, plano, html, corridas, hojeLocal, escolherUniverso, universoDaColeta, universoDaBase, diagnosticoHtml, vendaLojaHtml };
+  root.N7PromoAgente = { LIMITES, EXCLUIDAS, REGRAS_FIXAS, fontes, organizar, propor, plano, html, corridas, hojeLocal, escolherUniverso, universoDaColeta, universoDaBase, diagnosticoHtml, vendaLojaHtml, resumoCerebro, resumoDaFonte };
 })(typeof window !== "undefined" ? window : globalThis);

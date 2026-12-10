@@ -42,7 +42,14 @@
   /* ---------- visão geral ---------- */
   async function overview(v, c) {
     const { a, data } = c, r = a.resumo, k = H.kpi;
-    if (!r) return `<div class="panel">${H.banner("tag", "Sem dados ainda", "importe o estoque e as vendas desta loja")}<div class="panel-body"><p class="notice">Ainda não há vendas importadas para ${esc(clientOf(ui.loja).name)}. Vá em <a href="#promocoes/importar">Importar</a>: exportação de estoque (.xlsx) e analítico de vendas (PDF).</p></div></div>`;
+    if (!r) {
+      /* farmácia com coleta automática: sem importação manual a visão geral mostra o diagnóstico do estoque coletado, em vez de pedir importação */
+      if (["M", "F"].includes(ui.loja) && root.N7PromoAgente) {
+        let ro = null; try { ro = await api("/api/promo?acao=agente&loja=" + encodeURIComponent(ui.loja)); } catch (e) { /* sem coleta */ }
+        if (ro && ro.disponivel && ro.analise) return `<p class="notice info">O estoque de ${esc(clientOf(ui.loja).name)} vem da <b>coleta automática</b> (${esc(new Date(ro.coletadoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))})${ro.desatualizada ? ", <b>mais velha que 36 horas</b>" : ""}; não precisa importar. Para montar campanhas abra o <a href="#promocoes/agente">Agente</a>.</p>${root.N7PromoAgente.diagnosticoHtml(ro.analise, { banner: H.banner, esc, brl, kpi: H.kpi })}`;
+      }
+      return `<div class="panel">${H.banner("tag", "Sem dados ainda", "importe o estoque e as vendas desta loja")}<div class="panel-body"><p class="notice">Ainda não há vendas importadas para ${esc(clientOf(ui.loja).name)}. Vá em <a href="#promocoes/importar">Importar</a>: exportação de estoque (.xlsx) e analítico de vendas (PDF).</p></div></div>`;
+    }
     const cob = r.cobertura, so = data.items.filter(i => !i.estoqueConhecido).length;
     const papeis = Object.entries(P.PAPEL).map(([id, nome]) => [nome, r.porPapel[id] || 0]).filter(x => x[1]);
     const top = a.items.filter(i => i.v90 > 0).sort((x, y) => y.v90 - x.v90).slice(0, 10);
@@ -196,19 +203,26 @@
   }
 
   /* ---------- resultado das campanhas ---------- */
-  function resultView(c) {
+  async function resultView(c) {
     const list = c.data.campanhas.filter(x => x.status !== "rascunho");
     if (!list.length) return `<div class="panel"><div class="panel-body"><p class="notice info">Nenhuma campanha aprovada ainda. O resultado aparece aqui depois que a campanha for aprovada e as vendas dos dias dela forem importadas.</p></div></div>`;
     const CLS = { ESCALAR: "st-pub", MANTER: "st-pub", CORRIGIR: "p0", ENCERRAR: "p0", TESTAR: "p1", INCONCLUSIVO: "" };
     const num = (v, f) => (v == null ? `<span class="na">sem dado</span>` : f(v));
     const sg = v => (v >= 0 ? "+" : "") + dec(v * 100, 0) + "%";
+    /* farmácias com coleta automática: a venda diária fechada mede a campanha quando a base manual não cobre os dias dela */
+    let col = null;
+    if (["M", "F"].includes(ui.loja)) { try { col = await api("/api/promo?acao=resultado-coleta&loja=" + encodeURIComponent(ui.loja)); } catch (e) { /* sem coleta: fica a base manual */ } }
     return list.map(x => {
-      const r = P.resultadoCampanha(x, c.data.items, c.data.intervalos);
+      let r = P.resultadoCampanha(x, c.data.items, c.data.intervalos), nota = "";
+      if (col && col.dias && col.dias.length) {
+        const rc = P.resultadoDaColeta(x, col);
+        if (rc.dias > r.dias) { r = rc; nota = `<p class="src">Medido pela <b>venda diária da coleta</b> (${rc.diasFechados} dias fechados da loja): ${rc.casados} de ${rc.itensCampanha} itens da campanha casaram com a venda${rc.casados < rc.itensCampanha ? "; os outros ficam de fora da conta" : ""}.</p>`; }
+      }
       const cab = H.banner("chart", esc(x.nome), `${esc(x.tipo)} · ${x.inicio ? dm(x.inicio) : "—"}${x.fim ? " a " + dm(x.fim) : ""} · ${STEP_NAME[x.status]}`, `<span class="badge ${CLS[r.classe]}">${r.classe}</span><span class="badge">confiança ${r.confianca}</span>`);
       const kp = r.dias >= 2 && r.unBase >= 10 ? `<div class="kpis">${H.kpi("Unidades vendidas", int(r.un), `esperado ${dec(r.unBase, 0)} · ${r.lift == null ? "sem base" : sg(r.lift)}`, "cart", "green")}${H.kpi("Receita", brl(r.receita), `esperado ${brl(r.receitaBase)}`, "money", "green")}${H.kpi("Margem", brl(r.margem), `esperado ${brl(r.margemBase)}`, "target", "amber")}${H.kpi("Margem incremental", (r.margemIncremental >= 0 ? "+" : "") + brl(r.margemIncremental), "contra o esperado nos mesmos dias da semana", "chart", r.margemIncremental >= 0 ? "green" : "red")}</div>` : "";
       const rows = r.porItem.slice().sort((a, b) => ((b.margem || 0) - (b.margemBase || 0)) - ((a.margem || 0) - (a.margemBase || 0)));
       const tab = rows.length && r.dias >= 2 ? `<div class="table-wrap"><table><thead><tr><th>Item</th><th class="num">Unid.</th><th class="num">Esperado</th><th class="num">Variação</th><th class="num">Margem</th><th class="num">Esperada</th></tr></thead><tbody>${rows.map(i => `<tr><td>${esc(i.d)}</td><td class="num">${int(i.un)}</td><td class="num">${dec(i.unBase, 1)}</td><td class="num">${i.lift == null ? "—" : sg(i.lift)}</td><td class="num">${num(i.margem, brl)}</td><td class="num">${num(i.margemBase, brl)}</td></tr>`).join("")}</tbody></table></div>` : "";
-      return `<div class="panel">${cab}<div class="panel-body">${r.texto ? `<p><b>${esc(r.texto)}</b></p>` : ""}${kp}${r.motivos.map(m => `<p class="src">${esc(m)}</p>`).join("")}</div>${tab}</div>`;
+      return `<div class="panel">${cab}<div class="panel-body">${r.texto ? `<p><b>${esc(r.texto)}</b></p>` : ""}${kp}${r.motivos.map(m => `<p class="src">${esc(m)}</p>`).join("")}${nota}</div>${tab}</div>`;
     }).join("");
   }
 
@@ -478,7 +492,7 @@
       const outra = lojas.find(l => l.key !== ui.loja); if (outra && tab === "visao" && ui.compare && !cache[outra.key]) { try { await loadLoja(outra.key); } catch (e) { /* sem a outra loja */ } }
     } catch (e) { host.innerHTML = `<p class="notice">${esc(e.message)} <button type="button" class="btn sm" id="pm-retry">Tentar de novo</button></p>`; $("#pm-retry", view).onclick = () => draw(view, tab); return; }
     if (tab === "agente") { host.innerHTML = await agenteHtml(c); wireAgente(view, c); return; }
-    host.innerHTML = tab === "visao" ? await overview(view, c) : tab === "candidatos" ? (["M","F"].includes(ui.loja) && root.N7Rotor ? '<details><summary>Histórico de importações manuais</summary><div class="panel-body"><p class="src">Os filtros desta seção são apenas do histórico. Use os filtros do Rotor acima para a coleta automática.</p>' + (c.a.resumo ? candidatesView(c) : '<p class="notice">Não há resultados na base histórica desta loja.</p>') + '</div></details>' : candidatesView(c)) : tab === "campanha" ? campaignView(c) : tab === "campanhas" ? savedView(c) : tab === "resultado" ? resultView(c) : tab === "analise" ? await analiseView() : importView(c);
+    host.innerHTML = tab === "visao" ? await overview(view, c) : tab === "candidatos" ? (["M","F"].includes(ui.loja) && root.N7Rotor ? '<details><summary>Histórico de importações manuais</summary><div class="panel-body"><p class="src">Os filtros desta seção são apenas do histórico. Use os filtros do Rotor acima para a coleta automática.</p>' + (c.a.resumo ? candidatesView(c) : '<p class="notice">Não há resultados na base histórica desta loja.</p>') + '</div></details>' : candidatesView(c)) : tab === "campanha" ? campaignView(c) : tab === "campanhas" ? savedView(c) : tab === "resultado" ? await resultView(c) : tab === "analise" ? await analiseView() : importView(c);
     wire(view, tab, c);
   }
 

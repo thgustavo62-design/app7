@@ -54,3 +54,20 @@ test('Relatórios uses the reconciled week but does not label a partial sum as t
   assert.match(pane.innerHTML, /Vendas: só parte das semanas/);
   assert.equal(state.weeks.length, 1);
 });
+
+test('Semana sugere no fechamento as campanhas da Central de Promoções que rodaram na semana (por farmácia, sem rascunho)', () => {
+  globalThis.N7PromoBrain = { summaries: () => ({
+    M: { name: 'Minas Farma', campanhas: [
+      { nome: 'Segunda do Bebê', tipo: 'Corta Preço', inicio: '2026-12-14', fim: '2026-12-14', status: 'publicada' },
+      { nome: 'Só rascunho', tipo: 'Corta Preço', inicio: '2026-12-15', fim: '2026-12-15', status: 'rascunho' },
+      { nome: 'Outra semana', tipo: 'Corta Preço', inicio: '2026-12-21', fim: '2026-12-22', status: 'aprovada' }] },
+    F: { name: 'Farma e Farma', campanhas: [{ nome: 'Limpeza', tipo: 'Limpeza', inicio: '2026-12-10', fim: '2026-12-15', status: 'encerrada' }] } }) };
+  const pane = view(Object.fromEntries(['#sem-prev', '#sem-next', '#sem-last'].map(s => [s, {}])));
+  N7Semana.render(pane, helpers, 'entrada');
+  assert.match(pane.innerHTML, /Na Central de Promoções, nesta semana: Minas Farma: Segunda do Bebê \(14\/12\) · Farma e Farma: Limpeza \(10\/12–15\/12\)/);
+  assert.ok(!/Só rascunho|Outra semana/.test(pane.innerHTML.split('Na Central de Promoções, nesta semana')[1].split('</p>')[0]), 'rascunho e campanha de outra semana ficam de fora');
+  assert.match(pane.innerHTML, /id="gen-promo-use"/);
+  delete globalThis.N7PromoBrain;
+  const sem = view(Object.fromEntries(['#sem-prev', '#sem-next', '#sem-last'].map(s => [s, {}]))); N7Semana.render(sem, helpers, 'entrada');
+  assert.ok(!sem.innerHTML.includes('Na Central de Promoções, nesta semana'), 'sem campanhas, nenhuma sugestão');
+});

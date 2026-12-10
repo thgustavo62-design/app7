@@ -33,6 +33,16 @@ module.exports = handle(async (req, res) => {
       try{const id=Number(Object.keys(V.MARCAS).find(k=>V.MARCAS[k]===q.loja)),de=new Date(Date.now()-90*86400000).toISOString().slice(0,10);vendas=await V.backend().produtosAgregados(id,{desde:de});}catch(e){vendas=null;}
       return send(res,200,A.resposta(inv,q.loja,Date.now(),vendas),{'Cache-Control':'no-store'});
     }
+    if(q.acao==='resultado-coleta'){                              /* venda diária fechada dos itens das campanhas já aprovadas: mede o resultado sem importar nada */
+      if(!['M','F'].includes(q.loja))return send(res,400,{error:'Selecione uma das duas farmácias.'});
+      await P.needLoja(repo,user,q.loja);
+      const camps=((await P.load(repo,q.loja)).campanhas||[]).filter(c=>c.status!=='rascunho'&&c.inicio&&c.fim&&(c.itens||[]).length);
+      const itens=[...new Map(camps.flatMap(c=>c.itens).map(i=>[i.b,{b:i.b,d:i.d}])).values()];
+      if(!itens.length)return send(res,200,{loja:q.loja,dias:[],itens:{},semPar:[]},{'Cache-Control':'no-store'});
+      const id=Number(Object.keys(V.MARCAS).find(k=>V.MARCAS[k]===q.loja)),ini=camps.map(c=>c.inicio).sort()[0],de=new Date(Date.parse(ini+'T12:00:00Z')-35*86400000).toISOString().slice(0,10);
+      let res2=null;try{res2=await V.backend().produtosPorDia(id,{desde:de,codigos:itens.map(i=>i.b),nomes:itens.map(i=>i.d).filter(Boolean)});}catch(e){res2=null;}
+      return send(res,200,{loja:q.loja,...A.vendasDosItens(res2,itens)},{'Cache-Control':'no-store'});
+    }
     if(q.acao==='estoque-rotor'){
       if(!['M','F'].includes(q.loja))return send(res,400,{error:'Selecione uma das duas farmácias.'});
       await P.needLoja(repo,user,q.loja);

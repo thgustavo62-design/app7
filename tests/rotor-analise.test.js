@@ -142,3 +142,16 @@ test('cada loja casa com a própria venda: a venda da Minas nunca vira giro da F
   assert.ok(f._itens.filter(i => i.ean !== '1000000000010').every(i => i.giroLoja === undefined));
   assert.equal(m._itens.find(i => i.ean === '1000000000010'), undefined, 'o item sem saldo na Minas não existe na análise dela');
 });
+
+test('vendasDosItens: venda diária de cada item de campanha, por código ou descrição única; ambíguo e sem par ficam de fora', () => {
+  const { vendasDosItens } = require('../lib/rotor-analise');
+  const res = { dias: ['2026-12-01', '2026-12-02'], linhas: [
+    { dia: '2026-12-01', codigo: '0123', nome: 'FRALDA PAMPERS M', unidades: 2, centavos: 8000 }, { dia: '2026-12-02', codigo: '123', nome: 'FRALDA PAMPERS M', unidades: 1, centavos: 4000 },
+    { dia: '2026-12-01', codigo: '55', nome: 'Sabonete Líder', unidades: 3, centavos: 900 },
+    { dia: '2026-12-01', codigo: '70', nome: 'IGUAL', unidades: 1, centavos: 100 }, { dia: '2026-12-01', codigo: '71', nome: 'IGUAL', unidades: 1, centavos: 100 }] };
+  const r = vendasDosItens(res, [{ b: '123', d: 'x' }, { b: '9999', d: 'SABONETE LIDER' }, { b: '8888', d: 'IGUAL' }, { b: '7777', d: 'NÃO EXISTE' }]);
+  assert.deepEqual(r.dias, res.dias); assert.deepEqual(r.itens['123'].d, { '2026-12-01': [2, 80], '2026-12-02': [1, 40] }); assert.equal(r.itens['123'].via, 'codigo');
+  assert.equal(r.itens['9999'].via, 'descricao'); assert.deepEqual(r.itens['9999'].d, { '2026-12-01': [3, 9] });
+  assert.deepEqual(r.semPar.sort(), ['7777', '8888'], 'descrição repetida é ambígua; o que não existe fica sem par');
+  assert.deepEqual(vendasDosItens(null, [{ b: '1', d: 'a' }]), { dias: [], itens: {}, semPar: ['1'] });
+});

@@ -308,7 +308,7 @@
     const view = $("#view");
     view.innerHTML = "";
     /* o cérebro lê o resumo das promoções de cada farmácia; carrega em segundo plano e atualiza a tela quando chega */
-    if (ACCESS.cerebro() && CLIENTS.some(c => has(c, "promocoes")) && window.N7PromoBrain) window.N7PromoBrain.ensure(() => { if (current === "cerebro" || current === "painel") route(); });
+    if (ACCESS.cerebro() && CLIENTS.some(c => has(c, "promocoes")) && window.N7PromoBrain) window.N7PromoBrain.ensure(() => { if (current === "cerebro" || current === "painel" || (byId[current] && has(byId[current], "promocoes"))) route(); });
     if (ACCESS.cerebro() && CLIENTS.some(c => has(c, "promocoes")) && window.N7VendasBrain) window.N7VendasBrain.ensure(() => { if (current === "cerebro" || current === "painel") route(); });
     if (ACCESS.cerebro() && window.N7CriacaoBrain) window.N7CriacaoBrain.ensure(CLIENTS.filter(c => has(c, "redes") || has(c, "criativos")).map(c => c.key), () => { if (current === "cerebro" || current === "painel") route(); });
     ROUTES[r].render(view, sub);
@@ -753,9 +753,16 @@
       </tbody></table></div></div></div>
       ${alerts.length ? alerts.map(s => `<p class="notice"><b>${esc(s.classe)} · ${esc(s.titulo)}.</b> ${esc(s.texto)}</p>`).join("") : `<p class="src">Nenhum alerta de saturação ou de custo nos números informados${sig ? "" : ""}.</p>`}`;
   }
+  /* estoque da Central de Promoções (coleta automática ou base importada), ao lado das vendas da farmácia */
+  function estoqueKpis(c) {
+    const pr = has(c, "promocoes") && window.N7PromoBrain ? window.N7PromoBrain.summaries()[c.key] : null;
+    if (!pr || pr.vazio) return "";
+    const fonte = pr.origem === "coleta" ? "estoque coletado" : "estoque importado";
+    return `<div class="kpis">${kpi("Estoque parado", brl(pr.capitalParado || 0), `${int(pr.parados || 0)} itens sem venda em 90 dias · ${fonte} de ${dm(pr.estoqueEm)}`, "layers", pr.capitalCusto && pr.capitalParado / pr.capitalCusto >= 0.2 ? "amber" : "green")}${kpi("Risco de ruptura", int(pr.ruptura || 0), "itens A ou B com estoque curto", "alert", pr.ruptura ? "red" : "green")}${kpi("Capital em estoque", brl(pr.capitalCusto || 0), "a custo, " + int(pr.comEstoque || 0) + " itens com saldo", "money", "")}</div>`;
+  }
   function varejoSection(c) {
     const dia = COLETA ? window.N7PainelVendas?.latest(c.key) : null;
-    const head = `<div class="section-title"><h2>${SVC.SERVICES.varejo.name}</h2><span>${dia ? `Último dia fechado: ${dm(dia.dia)} · ${brl(dia.totalCentavos / 100)} · ${int(dia.compras)} compras` : "vendas informadas na tela Semana · comparação do mesmo dia da semana"}</span></div>`;
+    const head = `<div class="section-title"><h2>${SVC.SERVICES.varejo.name}</h2><span>${dia ? `Último dia fechado: ${dm(dia.dia)} · ${brl(dia.totalCentavos / 100)} · ${int(dia.compras)} compras` : "vendas informadas na tela Semana · comparação do mesmo dia da semana"}</span></div>` + estoqueKpis(c);
     const lw = latestWith(c, hasSales);
     if (!lw) return head + noteSemana("Sem números de vendas.");
     const a = analyzeAt(lw.inicio), cc = clientAt(a, c), prev = cc.prev;

@@ -13,7 +13,12 @@
       for (const l of r.lojas) {
         try {
           const d = await get("/api/promo?loja=" + encodeURIComponent(l.key));
-          out[l.key] = root.N7Promo.brainSummary(l.key, l.name, d, root.N7Promo.analyze({ items: d.items, params: { coberturaInicio: d.cobertura && d.cobertura.inicio, coberturaIntervalos: d.intervalos } }));
+          const manual = root.N7Promo.brainSummary(l.key, l.name, d, root.N7Promo.analyze({ items: d.items, params: { coberturaInicio: d.cobertura && d.cobertura.inicio, coberturaIntervalos: d.intervalos } }));
+          out[l.key] = manual;
+          /* farmácias com coleta automática: o estoque coletado (e a venda real da loja) alimenta o cérebro, sem depender da importação manual */
+          if (["M", "F"].includes(l.key) && root.N7PromoAgente) {
+            try { out[l.key] = root.N7PromoAgente.resumoDaFonte(manual, await get("/api/promo?acao=agente&loja=" + encodeURIComponent(l.key))); } catch (e) { /* sem coleta: fica a base manual */ }
+          }
         } catch (e) { /* esta loja fica sem resumo; as outras seguem */ }
       }
       st.data = out; st.at = Date.now(); st.loading = false;

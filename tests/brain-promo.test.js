@@ -65,3 +65,42 @@ test('a saúde de cada farmácia considera os achados de promoção só dela', (
   const hm = r.clientes.find(h => h.key === 'M'), hf = r.clientes.find(h => h.key === 'F');
   assert.ok(hm.saude < hf.saude, 'a Minas Farma com problema de estoque e margem fica pior que a Farma sem problema'); assert.ok(hm.agentes.includes('estoque') && !hf.agentes.includes('estoque'));
 });
+
+/* ---------- estoque coletado alimenta o cérebro (sem importação manual) ---------- */
+const { resposta } = require('../lib/rotor-analise');
+require('../public/assets/js/promo-agente.js');
+const GA = globalThis.N7PromoAgente;
+const LC = (ean, nome, cat, eM, rede, mp, mc) => [ean, nome, cat, eM, 0, rede, mp, 0, mc, mp, 0, mc, false, mc, mc];
+const rowsC = () => [LC('2000000000001', 'FRALDA PAMPERS M', 'Higiene', 60, 90, 40, 22), LC('2000000000002', 'SHAMPOO SEDA 325ML', 'Higiene', 50, 70, 16, 8), LC('2000000000003', 'ESMALTE ENCALHADO A', 'Beleza', 50, 0, 35, 14),
+  LC('2000000000004', 'ESMALTE ENCALHADO B', 'Beleza', 45, 0, 45, 18), LC('2000000000005', 'MASCARA EXCESSO C', 'Beleza', 400, 10, 30, 10), LC('2000000000006', 'SHAMPOO EM RUPTURA', 'Higiene', 2, 200, 20, 9), LC('2000000000007', 'SABONETE ABAIXO DO CUSTO', 'Higiene', 40, 60, 4, 6)];
+const roC = (coletadoEm = '2026-11-17T12:00:00Z', vendas = null) => resposta({ coletadoEm, linhas: 7, rows: rowsC(), relatorio: { prior: rowsC().map(r => ({ ean: r[0] })) } }, 'M', Date.parse('2026-11-18T15:00:00Z'), vendas);
+const manualVazio = { key: 'M', name: 'Minas Farma', estoqueEm: '', importacoes: 0, campanhas: [{ id: 'c1', nome: 'Camp', tipo: 'Corta Preço', inicio: '2026-11-18', fim: '2026-11-18', status: 'rascunho', itens: 3 }], vazio: true };
+
+test('estoque coletado vira o resumo do cérebro: a loja sem base manual deixa de ser "sem estoque" e as campanhas salvas continuam', () => {
+  const s = GA.resumoDaFonte(manualVazio, roC());
+  assert.equal(s.vazio, false); assert.equal(s.origem, 'coleta'); assert.equal(s.estoqueEm, '2026-11-17'); assert.equal(s.campanhas.length, 1, 'as campanhas vêm da própria loja');
+  assert.ok(s.capitalCusto > 0 && s.capitalParado > 0 && s.parados === 2 && s.queima >= 1, 'parado e encalhado do estoque coletado');
+  assert.ok(s.topQueima.length && s.topQueima[0].por > 0 && /ESMALTE|MASCARA/.test(s.topQueima[0].desc)); assert.ok(s.topRuptura.some(i => /RUPTURA/.test(i.desc)));
+  assert.ok(s.margemBaixa.abaixoCusto === 1 && /ABAIXO DO CUSTO/.test(s.margemBaixa.itens[0].desc) && s.margemBaixa.itens[0].margem < 0);
+  assert.ok(Object.keys(s.candidatosPorCat).length && s.nQueima >= 1); assert.match(s.fonteTxt, /estoque coletado em 17\/11/); assert.match(s.fonteTxt, /rede/);
+  const r = run({ M: s }), dados = ofAgent(r, 'dados', 'M');
+  assert.ok(!dados.some(f => /ainda não tem estoque e vendas/.test(f.titulo)), 'sem o falso alarme de base vazia');
+  const est = ofAgent(r, 'estoque', 'M')[0]; assert.ok(est && est.evidencia.some(e => /Fonte: estoque coletado/.test(e)), 'o achado diz de onde vieram os números');
+  assert.ok(ofAgent(r, 'ruptura', 'M').length === 1 && ofAgent(r, 'margem', 'M').length === 1);
+});
+
+test('fonte do resumo: a base manual mais nova vence a coleta velha; coleta nova ou do mesmo dia vence; sem coleta, a base manual', () => {
+  const manual = { ...summary('M', 'Minas Farma', { estoqueEm: '2026-11-17', capitalParado: 1 }), vazio: false };
+  assert.equal(GA.resumoDaFonte(manual, roC('2026-11-10T12:00:00Z')), manual, 'coleta de 10/11 contra base de 17/11');
+  assert.equal(GA.resumoDaFonte(manual, roC('2026-11-17T12:00:00Z')).origem, 'coleta', 'empate: a coleta');
+  assert.equal(GA.resumoDaFonte(manual, { loja: 'M', disponivel: false }), manual); assert.equal(GA.resumoDaFonte(manualVazio, undefined), manualVazio);
+  const velha = GA.resumoDaFonte(manualVazio, roC('2026-11-01T12:00:00Z')); assert.ok(ofAgent(run({ M: velha }), 'dados', 'M').some(f => /estoque coletado tem 17 dias/.test(f.titulo)), 'coleta velha é avisada como velha, com o nome certo da fonte');
+});
+
+test('com venda real da loja, o resumo do cérebro usa o giro e a curva da loja e diz isso', () => {
+  const dias = Array.from({ length: 10 }, (_, i) => '2026-11-' + String(i + 1).padStart(2, '0'));
+  const v = (c, n, u, ct) => ({ codigo: c, nome: n, unidades: u, centavos: ct, dias: 10 });
+  const s = GA.resumoDaFonte(manualVazio, roC('2026-11-17T12:00:00Z', { dias, totalCentavos: 100000, produtos: [v('2000000000001', 'FRALDA PAMPERS M', 40, 160000), v('2000000000006', 'SHAMPOO EM RUPTURA', 30, 60000), v('2000000000003', 'ESMALTE ENCALHADO A', 5, 17500)] }));
+  assert.match(s.fonteTxt, /desta loja, em 10 dia/); assert.ok(s.parados === 1, 'o esmalte vendeu na loja: deixa de ser parado');
+  assert.ok(s.topRuptura.find(i => /RUPTURA/.test(i.desc)).dias <= 7, 'cobertura pela venda da própria loja');
+});

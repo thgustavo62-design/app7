@@ -109,3 +109,14 @@ test('produtosAgregados: soma só os dias já fechados (depois das 22h) e só li
   const d=await m.produtosAgregados(3,{desde:'2026-12-08'}); assert.deepEqual(d.dias,['2026-12-09']); assert.equal(d.produtos[0].unidades,3);
   assert.equal((await m.produtosAgregados(4)).produtos[0].unidades,50);
 });
+
+test('produtosPorDia: só dias fechados, só os códigos e nomes pedidos (zeros à esquerda não importam), por loja',async()=>{
+  const m=new S.Mem(), P=(c,n,u,ct)=>({codigo:c,nome:n,tipo:'produto',unidades:u,centavos:ct}), dia=(d,cap,p,loja=3)=>({loja,dia:d,capturadoEm:cap,totalCentavos:p.reduce((t,x)=>t+x.centavos,0),compras:1,linhas:p.length,unidades:p.reduce((t,x)=>t+x.unidades,0),categorias:[],produtos:p});
+  await m.salvar(dia('2026-12-07','2026-12-08T01:10:00.000Z',[P('0007','Fralda M',2,2000),P('8','Outro',1,500),P('9','Esmalte Rosa',1,300)]));
+  await m.salvar(dia('2026-12-08','2026-12-08T18:00:00.000Z',[P('7','Fralda M',9,9000)]));       /* parcial */
+  await m.salvar(dia('2026-12-09','2026-12-10T01:30:00.000Z',[P('7','Fralda M',3,3000)]));
+  await m.salvar(dia('2026-12-09','2026-12-10T01:30:00.000Z',[P('7','Fralda M',50,50000)],4));
+  const r=await m.produtosPorDia(3,{codigos:['7'],nomes:['ESMALTE ROSA']});
+  assert.deepEqual(r.dias,['2026-12-07','2026-12-09']); assert.deepEqual(r.linhas.map(l=>[l.dia,l.codigo,l.unidades]).sort(),[['2026-12-07','0007',2],['2026-12-07','9',1],['2026-12-09','7',3]]);
+  assert.equal((await m.produtosPorDia(3,{desde:'2026-12-08',codigos:['7']})).linhas.length,1);
+});

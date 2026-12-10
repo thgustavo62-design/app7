@@ -41,6 +41,26 @@ Requisitos: `npm i --no-save playwright-core` e o Microsoft Edge (ou `NAVEGADOR=
 | Planilha de backup | cabeçalhos iguais ao esquema |
 | Segredos no código e no histórico (62 commits) | nenhum segredo real |
 
+## Mapa de dados: quem alimenta quem (rodada de 10/12/2026)
+
+| Fonte | Chega por | Quem lê |
+| --- | --- | --- |
+| Estoque coletado (Extra Farma) | coletor da nuvem → `/api/coletavendas?acao=rotor` | Promoções: Agente, Visão geral e Candidatos; **Central de Inteligência** (agentes de Promoções: estoque parado, ruptura, margem, campanha e dados); página da farmácia > Varejo |
+| Venda diária fechada por produto | coletor → `/api/coletavendas` (depois das 22h) | Painel, Semana, Relatórios e Insights (totais por semana); **Agente** (giro, cobertura, curva e ruptura da loja, margem real, GMROI); **Resultado das campanhas** (mesmo método da base manual, com os dias fechados) |
+| Base manual (estoque .xlsx e vendas PDF) | Promoções > Importar | Promoções (Visão geral, Candidatos, Resultado, Análise completa); cérebro, quando é mais nova que a coleta |
+| Análise profunda (PowerShell) | `/api/leitura?acao=analise` | Inteligência de vendas, Análise completa e agentes de Mercado (categorias, horários, cesta, fidelização, foco) |
+| Campanhas salvas (Promoções) | Montar campanha | Cérebro (agente Campanha), página da farmácia, **fechamento da Semana** (sugere o que rodou na semana) |
+
+Ligações feitas nesta rodada (todas com teste): o cérebro passou a ler o estoque coletado (antes acusava "ainda não tem estoque e vendas" mesmo com a coleta chegando); a Visão geral de Promoções deixou de pedir importação quando há coleta; o Resultado das campanhas passou a medir pela venda diária da coleta; a página da farmácia ganhou estoque parado, ruptura e capital; o fechamento da Semana sugere as campanhas da semana; a página da farmácia agora redesenha quando o resumo do cérebro chega (antes ficava sem o painel Campanhas até recarregar).
+
+Guardas novas em `tests/interligacao.test.js`: tudo o que os agentes leem de `ctx` tem quem entregue; cada ponte do cérebro está carregada e é chamada; toda rota `?acao=` pedida pelo navegador existe no servidor.
+
+### O que continua sem ligação (decisão pendente)
+
+- Os agentes de **Mercado** (categorias, horários, cesta, fidelização, foco) só leem a análise profunda do PowerShell; a venda diária da coleta traz categorias e produtos, mas não cupom a cupom (sem horário nem cesta).
+- **Campanha → calendário/arte**: aprovar uma campanha não cria a pauta no Calendário nem o briefing na Aprovação de artes.
+- **Relatório da Semana (PowerPoint)** ainda diz que margem e lift de promoção "exigem o PDF analítico"; o Resultado já os calcula pela coleta, mas o PowerPoint não os recebe.
+
 ## Pendências conhecidas
 
 - Repositório **público**: guarda o código e o plano de pautas embutido (`private/data.js`); só o nome de um cliente aparece em texto (README, documentos, Playbook e testes). Torná-lo privado resolve.

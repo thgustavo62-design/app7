@@ -121,3 +121,31 @@ test('tema: o botão sol/lua existe, o script roda no head antes do CSS e o padr
   const html = read('public/app.html'); assert.ok(html.indexOf('assets/js/tema.js') > 0 && html.indexOf('assets/js/tema.js') < html.indexOf('assets/css/app.css'), 'tema.js antes do CSS');
   const t = read('public/assets/js/tema.js'); assert.match(t, /return v === "escuro" \? "escuro" : "claro"/, 'padrão claro'); assert.match(t, /localStorage\.setItem\(KEY/); assert.ok(SHELL.includes('/assets/js/tema.js'));
 });
+
+test('cérebro: tudo o que os agentes leem de ctx é entregue por alguém (app.js, valores padrão ou cálculo do próprio cérebro), e cada ponte é carregada e chamada', () => {
+  const agentes = ['autoridade', 'conteudo', 'contexto', 'criacao', 'estrategia', 'mercado', 'operacao', 'promocao', 'resultado'].map(a => read(`public/assets/js/brain/agents/${a}.mjs`)).join('\n') + read('public/assets/js/brain/index.mjs');
+  const lidos = new Set([...agentes.matchAll(/ctx\.([a-zA-Z]+)/g)].map(m => m[1]));
+  const app = read('public/assets/js/app.js'), entrada = app.match(/input: \(\) => \(\{([\s\S]*?)\}\),\s*\n?\s*(?:go|needsClient)/);
+  const entregues = new Set([...(entrada ? entrada[1] : app).matchAll(/\b([a-zA-Z]+): /g)].map(m => m[1]));
+  const padroes = new Set([...read('public/assets/js/brain/index.mjs').matchAll(/ctx = Object\.assign\(\{([^}]*(?:\{[^}]*\}[^}]*)*)\}, ctx\)/g)].flatMap(m => [...m[1].matchAll(/\b([a-zA-Z]+): /g)].map(x => x[1])));
+  const calculados = new Set([...read('public/assets/js/brain/index.mjs').matchAll(/ctx\.([a-zA-Z]+) = /g)].map(m => m[1]));
+  const sem = [...lidos].filter(k => !entregues.has(k) && !padroes.has(k) && !calculados.has(k));
+  assert.deepEqual(sem, [], 'dado lido pelos agentes que ninguém entrega ao cérebro');
+  const html = read('public/app.html');
+  [['promo', 'N7PromoBrain', 'promo-ponte.js'], ['vendas', 'N7VendasBrain', 'vendas-ponte.js'], ['criacao', 'N7CriacaoBrain', 'criacao-ponte.js']].forEach(([k, g, arq]) => {
+    assert.ok(lidos.has(k), `os agentes leem ctx.${k}`); assert.ok(app.includes(`window.${g}.ensure(`), `${g}.ensure é chamado ao abrir uma tela`); assert.ok(app.includes(`window.${g}.`) && html.includes(arq), `${arq} está no app.html`);
+  });
+  const ponte = read('public/assets/js/promo-ponte.js');
+  assert.ok(ponte.includes('resumoDaFonte') && ponte.includes('acao=agente'), 'a ponte das promoções também lê o estoque coletado (não só a base manual)');
+  assert.ok(typeof require('../public/assets/js/promo-agente.js') !== 'undefined' && typeof globalThis.N7PromoAgente.resumoDaFonte === 'function', 'o agente exporta o adaptador que alimenta o cérebro');
+});
+
+test('chamadas do navegador: toda rota "?acao=" que o front pede existe no servidor da mesma rota', () => {
+  const js = fs.readdirSync(path.join(ROOT, 'public/assets/js')).filter(f => f.endsWith('.js')).map(f => [f, read('public/assets/js/' + f)]);
+  const falta = [];
+  js.forEach(([f, src]) => [...src.matchAll(/\/api\/([a-z]+)\?(?:[^"'`\s]*&)?acao=([a-z-]+)/g)].forEach(m => {
+    const arq = path.join(ROOT, 'api', m[1] + '.js'); if (!fs.existsSync(arq)) { falta.push(`${f}: /api/${m[1]} não existe`); return; }
+    if (!new RegExp(`['"\`]${m[2]}['"\`]`).test(fs.readFileSync(arq, 'utf8'))) falta.push(`${f}: /api/${m[1]}?acao=${m[2]} sem tratamento no servidor`);
+  }));
+  assert.deepEqual([...new Set(falta)], []);
+});
