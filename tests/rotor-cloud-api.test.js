@@ -41,3 +41,36 @@ test('POST Rotor pede a chave e retorna recibo idempotente sem estoque', async t
   assert.deepEqual(ok,{ok:true,dia:'2026-12-09',coletadoEm:'2026-12-10T01:03:00.000Z',gravado:true});
   assert.equal((await (await post(data(),key)).json()).gravado,false);
 });
+
+
+test('estoque integral preserva linhas sem EAN, diferencia zero de ausente e só entrega o saldo da loja',async()=>{
+  const {gzipSync}=require('node:zlib'), I=require('../lib/rotor-inventario');
+  const rows=Array.from({length:100},(_,i)=>['','Produto '+i,'Higiene',i===0?0:10,i===0?null:2,0,14,12,7]);
+  const raw={...data(),inventarioCompactado:gzipSync(JSON.stringify(rows)).toString('base64')};
+  const rec=validar(raw,agora);
+  assert.equal(rec.inventario.length,100);
+  const back=new Mem();await back.salvar(rec);
+  const f=await back.lerEstoque('F',I.options({saldo:'nao-informado'}));
+  assert.equal(f.total,1);
+  assert.deepEqual(f.itens[0],{ean:'',nome:'Produto 0',categoria:'Higiene',saldo:null,rede90:0,precoVenda:14,precoPromocao:12,custoUltimaEntrada:7});
+  const m=await back.lerEstoque('M',I.options({saldo:'parado',pagina:2}));
+  assert.equal(m.total,99);assert.equal(m.itens.length,49);assert.equal(m.itens[0].saldo,10);
+  assert.equal(validar({...raw,linhas:101},agora),null);
+  assert.equal(validar({...raw,inventarioCompactado:'bmFv'},agora),null);
+  assert.equal((await back.ler('M')).dados.inventario,undefined);
+});
+test('Postgres pagina o inventário por loja e busca por nome sem expor a outra filial',{skip:!process.env.PG_TEST_URL},async t=>{
+  const {Pg}=require('../lib/rotor-cloud'), {PgDriver}=require('../lib/pg-driver'), I=require('../lib/rotor-inventario');
+  const driver=new PgDriver(process.env.PG_TEST_URL), back=new Pg(driver), dia='2098-09-28';
+  t.after(async()=>{await driver.pool.query('DELETE FROM n7.rotor_estoque_dia WHERE dia=$1',[dia]);await driver.pool.end();});
+  await back.salvar({dia,coletadoEm:'2098-09-29T01:00:00.000Z',linhas:3,lojas:{M:{},F:{}},inventario:[
+    ['123','Loção de teste','Higiene',9,2,0,14,12,7],
+    ['','Acessório de teste','Higiene',0,null,1,22,null,null],
+    ['999','Item teste','Beleza',-2,4,15,23,null,9]]});
+  const m=await back.lerEstoque('M',I.options({saldo:'parado',q:'locao'}));
+  assert.equal(m.total,1);assert.equal(m.itens[0].saldo,9);
+  const f=await back.lerEstoque('F',I.options({saldo:'nao-informado'}));
+  assert.equal(f.total,1);assert.equal(f.itens[0].saldo,null);
+  assert.equal((await back.lerEstoque('F',I.options({q:'locao'}))).itens[0].saldo,2);
+  assert.equal((await back.ler('M')).dados.inventario,undefined);
+});
