@@ -32,7 +32,7 @@ test('cruza somente EANs elegíveis no Postgres e projeta estoque por filial',{s
   t.after(async()=>{await driver.pool.query('DROP TABLE IF EXISTS '+tabela);await driver.close();});
   await back.salvar({dia,coletadoEm:'2098-10-23T01:00:00.000Z',linhas:2,
     lojas:{M:{prior:[{ean:item.ean}]},F:{prior:[]}},inventario:[
-      [item.ean,item.nome,item.categoria,8,4,0,40,30,16],
+      [item.ean,item.nome,item.categoria,8,4,0,44,34,20,40,30,16,true,20,16],
       ['7890000000001','Medicamento','Medicamentos',20,0,0,100,80,4]
     ]});
   const m=await back.baseRascunho('M');assert.equal(m.itens.length,1);assert.equal(m.itens[0].saldo,8);
