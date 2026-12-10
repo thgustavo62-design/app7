@@ -43,25 +43,37 @@ function emCatalogo(page){
   return u.origin===c.origin&&u.pathname===c.pathname&&u.searchParams.get('aba')==='catalogo'&&u.searchParams.get('marca')==='farma';
 }
 async function lerRotor(page,dia,{lerPlanilha=lerXlsx,now=()=>new Date()}={}){
+  let etapa='abrir o Catálogo';
+  try{
   await page.goto(CATALOGO,{waitUntil:'domcontentloaded',timeout:40000});
   if(!emCatalogo(page))throw new Error('Origem do Catálogo inesperada.');
   // Nenhum filtro aplicado; deve ser a lista integral na primeira página.
+  etapa='localizar a contagem integral';
   const count=page.getByText(PAGE_COUNT);
   await count.waitFor({state:'visible',timeout:25000});
   const esperado=countText(await count.textContent());
+  etapa='localizar a exportação oficial';
   const downloadButton=page.getByRole('button',{name:/Exportar planilha/i});
   await downloadButton.waitFor({state:'visible',timeout:10000});
   if(!emCatalogo(page))throw new Error('Sessão ou rota do Catálogo mudou.');
   const coletadoEm=now().toISOString();
+  etapa='aguardar a exportação oficial';
   const [download]=await Promise.all([page.waitForEvent('download',{timeout:50000}),downloadButton.click({timeout:10000})]);
   try{
-    const u=new URL(download.url());
-    if(u.origin!==new URL(CATALOGO).origin||!(/\.xlsx$/i).test(download.suggestedFilename()))
+    etapa='validar a origem e o tipo de XLSX';
+    const url=download.url(), u=new URL(url);
+    const dataXlsx=/^data:application\/(?:vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|octet-stream);base64,/i.test(url);
+    if((u.origin!==new URL(CATALOGO).origin&&!dataXlsx)||!(/\.xlsx$/i).test(download.suggestedFilename()))
       throw new Error('Origem ou tipo da exportação inesperado.');
+    etapa='reconferir o catálogo após a exportação';
     if(!emCatalogo(page)||countText(await count.textContent({timeout:5000}))!==esperado)
       throw new Error('A contagem do Catálogo mudou durante a exportação.');
-    return preparar(await lerPlanilha(await download.path()),esperado,dia,coletadoEm);
+    etapa='ler o arquivo XLSX';
+    const linhas=await lerPlanilha(await download.path());
+    etapa='conciliar as linhas, EANs e estoques ('+(linhas.length-1)+' exportadas / '+esperado+' esperadas)';
+    return preparar(linhas,esperado,dia,coletadoEm);
   }finally{await download.delete().catch(()=>{});}
+  }catch(err){throw Object.assign(new Error('Etapa de estoque não confirmada.'),{rotorEtapa:etapa});}
 }
 async function enviarRotor({token,snapshot,request=fetch}){
   if(!keyOk(token))throw new Error('Configure a chave dedicada do App7 para o Rotor.');
