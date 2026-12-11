@@ -21,6 +21,16 @@ function diaDaExecucao(now,asked){
     new Date(asked).toISOString().slice(0,10)!==asked||asked>got)throw new Error('Escolha um dia com fechamento concluído às 22h.');
   return asked;
 }
+/* Execução automática (sem FECHAMENTO_DIA): só vale depois do corte das 22h de Brasília ou na janela da reserva logo após a meia-noite (até 06h),
+   quando o dia que acabou de fechar ainda é "ontem". Entre 06h e 22h o relógio diria "ontem" e o script reenviaria um dia já gravado em vez do de hoje. */
+const JANELA_RESERVA_ATE_HORA=6;
+function horaDeBrasilia(now){return Number(new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hourCycle:'h23',hour:'2-digit'}).format(new Date(now)));}
+function exigirHorarioAutomatico(now,asked){
+  if(asked)return;
+  const h=horaDeBrasilia(now);
+  if(h>=22||h<JANELA_RESERVA_ATE_HORA)return;
+  throw new Error('Execução automática antes das 22h de Brasília: nada coletado e nada enviado. Agende para 22h30 ou informe FECHAMENTO_DIA.');
+}
 function diasDaExecucao(now,asked) {
   if(!asked.includes('/')) return [diaDaExecucao(now,asked)];
   const [inicio,fim,...extra]=asked.split('/');
@@ -137,6 +147,38 @@ async function publicar({result,rotor,comRotor,base,token,redeploy,request=fetch
     }
   }
 }
+/* Conferência no fim: pergunta ao App7 o que ficou gravado do dia (sem valores) e imprime uma linha por loja. Devolve as pendências. */
+async function pedirRecibo({base,token,dia,request=fetch}){
+  const params=new URLSearchParams({acao:'recibo',dia});
+  const r=await request(endpoint(base)+'?'+params,{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:'{}',signal:AbortSignal.timeout(20000)});
+  if(!r.ok)throw new Error('Recibo não obtido (HTTP '+r.status+').');
+  const j=await r.json();
+  if(j.ok!==true||j.dia!==dia||!j.lojas||!j.lojas[3]||!j.lojas[4])throw new Error('Recibo inválido do App7.');
+  return j;
+}
+function linhasDoRecibo(j,{comEstoque=true,comVendas=true}={}){
+  const falta=[], linhas=[[3,'Minas Farma'],[4,'Farma e Farma']].map(([id,nome])=>{
+    const l=j.lojas[id], partes=[];
+    if(comVendas)partes.push(l.fechamento?'vendas ok (capturado em '+l.capturadoEm+')':'vendas FALTANDO'+(l.capturadoEm?' (captura de '+l.capturadoEm+' é anterior ao fechamento das 22h)':''));
+    if(comEstoque)partes.push(l.estoque?'estoque ok':'estoque FALTANDO');
+    if(comVendas&&!l.fechamento)falta.push('vendas da loja '+id);
+    if(comEstoque&&!l.estoque)falta.push('estoque da loja '+id);
+    return 'Recibo '+j.dia+' · loja '+id+' ('+nome+'): '+partes.join(' · ');
+  });
+  return {linhas,falta};
+}
+async function conferir({base,token,dias,comEstoque,comVendas=true,request=fetch}){
+  let pendencias=[];
+  for(const dia of dias){
+    let j;
+    try{j=await pedirRecibo({base,token,dia,request});}
+    catch(err){console.error('ATENÇÃO: não foi possível conferir o recibo de '+dia+': '+err.message);pendencias.push('recibo de '+dia+' não obtido');continue;}
+    const {linhas,falta}=linhasDoRecibo(j,{comEstoque:comEstoque&&dia===dias[0],comVendas});
+    linhas.forEach(l=>console.log(l));
+    if(falta.length){console.error('ATENÇÃO: faltando em '+dia+': '+falta.join(', ')+'.');pendencias=pendencias.concat(falta.map(f=>f+' em '+dia));}
+  }
+  return pendencias;
+}
 function identidadeArquivo(arquivo){
   const fd=openSync(arquivo,constants.O_RDONLY|constants.O_NOFOLLOW);
   try {
@@ -145,22 +187,55 @@ function identidadeArquivo(arquivo){
     return cliente(createPrivateKey(readFileSync(fd)));
   }finally{closeSync(fd);}
 }
+/* Chave privada em variável de ambiente secreta (APP7_COLETOR_IDENTIDADE_PEM): lida só em memória, nunca impressa nem gravada em disco.
+   Aceita o PEM com quebras reais ou escritas como \n (alguns cofres de segredos guardam numa linha só). */
+function identidadePem(pem){
+  let chave;
+  try{chave=createPrivateKey(String(pem).trim().replace(/\\n/g,'\n'));}
+  catch{throw new Error('Configuração: APP7_COLETOR_IDENTIDADE_PEM não é uma chave privada válida.');}
+  if(chave.asymmetricKeyType!=='ed25519')throw new Error('Configuração: APP7_COLETOR_IDENTIDADE_PEM precisa ser uma chave Ed25519.');
+  return cliente(chave);
+}
+/* Qual credencial usar, em ordem: arquivo de identidade → variável secreta com a chave → chave antiga (VENDAS_COLETOR_TOKEN).
+   Se o arquivo configurado não existe nesta máquina (ambiente recriado a cada execução) e há a variável, usa a variável.
+   Sem nenhuma, falha dizendo qual está faltando; os valores nunca entram nas mensagens. */
+function credenciais(env=process.env,{obrigatoria=true}={}){
+  const arquivo=env.APP7_COLETOR_IDENTIDADE_ARQUIVO, pem=env.APP7_COLETOR_IDENTIDADE_PEM, antiga=env.VENDAS_COLETOR_TOKEN;
+  const marca='_'.repeat(43);
+  if(arquivo){
+    try{return {request:identidadeArquivo(arquivo),token:marca,via:'arquivo',identidade:true};}
+    catch(err){
+      if(err&&err.code==='ENOENT'){
+        if(pem)return {request:identidadePem(pem),token:marca,via:'variavel',identidade:true};
+        throw new Error('Configuração: o arquivo de APP7_COLETOR_IDENTIDADE_ARQUIVO não existe nesta máquina (ambiente recriado?). Guarde a chave na variável secreta APP7_COLETOR_IDENTIDADE_PEM.');
+      }
+      throw err;
+    }
+  }
+  if(pem)return {request:identidadePem(pem),token:marca,via:'variavel',identidade:true};
+  if(keyOk(antiga))return {request:fetch,token:antiga,via:'chave-antiga',identidade:false};
+  if(!obrigatoria)return {request:fetch,token:antiga,via:'nenhuma',identidade:false};
+  throw new Error('Configuração: faltam as duas credenciais do App7. Falta a identidade do coletor (APP7_COLETOR_IDENTIDADE_ARQUIVO ou APP7_COLETOR_IDENTIDADE_PEM)'+(antiga?' e a chave antiga VENDAS_COLETOR_TOKEN está inválida.':' e falta a chave antiga (VENDAS_COLETOR_TOKEN).'));
+}
 async function main(){
   // Às 22h, publicação do dia corrente. Um backfill não dispara redeploy por padrão.
   const modo=process.env.FECHAMENTO_DIA||'', apenasEstoque=modo==='estoque';
-  const asked=apenasEstoque?'':modo, dias=diasDaExecucao(Date.now(),asked), preview=process.env.FECHAMENTO_SOMENTE_LEITURA==='true';
-  const identidade=process.env.APP7_COLETOR_IDENTIDADE_ARQUIVO;
-  const request=identidade?identidadeArquivo(identidade):fetch;
-  const token=identidade?'_'.repeat(43):process.env.VENDAS_COLETOR_TOKEN, base=process.env.APP7_URL||APP_ORIGIN;
-  if(process.argv[2]==='--sonda'){
-    if(!identidade)throw new Error('Configure a identidade da nuvem.');
+  const asked=apenasEstoque?'':modo;
+  if(process.argv[2]!=='--sonda')exigirHorarioAutomatico(Date.now(),apenasEstoque?'estoque':asked);
+  const dias=diasDaExecucao(Date.now(),asked), preview=process.env.FECHAMENTO_SOMENTE_LEITURA==='true';
+  console.log((apenasEstoque?'Estoque do dia ':'Dia a coletar: ')+dias.join(' a ')+(asked?' (informado)':' (automático)')+'.');
+  const sonda=process.argv[2]==='--sonda', base=process.env.APP7_URL||APP_ORIGIN;
+  const cred=credenciais(process.env,{obrigatoria:!preview||sonda}), {request,token}=cred;
+  console.log('Credencial do App7: '+({arquivo:'identidade (arquivo)',variavel:'identidade (variável secreta)','chave-antiga':'chave antiga',nenhuma:'nenhuma (só leitura)'})[cred.via]+'.');
+  if(sonda){
+    if(!cred.identidade)throw new Error('Configuração: a sonda precisa da identidade do coletor (APP7_COLETOR_IDENTIDADE_ARQUIVO ou APP7_COLETOR_IDENTIDADE_PEM).');
     const r=await request(endpoint(base)+'?acao=sonda',{method:'POST',headers:{'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(14000)});
     const j=await r.json();
     if(!r.ok||j.identidade!=='coletor-nuvem'||j.alterou!==false)throw new Error('Identidade ainda não autorizada.');
     console.log('App7 confirmou a identidade do coletor; nenhum registro alterado.');
     return;
   }
-  if(!preview){endpoint(base);if(!keyOk(token))throw new Error('Configure a chave dedicada do App7 antes da coleta.');}
+  if(!preview){endpoint(base);if(!keyOk(token))throw new Error('Configuração: credencial do App7 inválida antes da coleta.');}
   const comRotor=!asked||process.env.FECHAMENTO_COM_ESTOQUE==='true'&&dias.length===1;
   const {result,rotor}=await ler({dias,login:process.env.EXTRA_FARMA_LOGIN,senha:process.env.EXTRA_FARMA_SENHA,chromium:require('playwright').chromium,comRotor,apenasEstoque});
   if(apenasEstoque){
@@ -169,6 +244,8 @@ async function main(){
     await enviarRotor({token,snapshot:rotor,request});
     console.log('App7 confirmou o estoque das duas lojas em '+dias[0]+'.');
     if(process.env.APP7_REDEPLOY==='true')console.log('Redeploy: '+await pedirRedeploy({base,token,dia:dias[0],request})+'.');
+    const falta=await conferir({base,token,dias:[dias[0]],comEstoque:true,comVendas:false,request});
+    if(falta.length)throw new Error('Conferência: o App7 não tem tudo gravado: '+falta.join('; ')+'.');
     return;
   }
   if(preview){
@@ -177,8 +254,10 @@ async function main(){
     return;
   }
   await publicar({result,rotor,comRotor,base,token,redeploy:comRotor&&process.env.APP7_REDEPLOY==='true',request});
+  const pendencias=await conferir({base,token,dias,comEstoque:comRotor,request});
+  if(pendencias.length)throw new Error('Conferência: o App7 não tem tudo gravado: '+pendencias.join('; ')+'.');
 }
 if(require.main===module)main().catch(err=>{
-  if(/^As vendas foram recebidas;|^Leitura das vendas conferida;/.test(err?.message||''))console.error(err.message);
+  if(/^As vendas foram recebidas;|^Leitura das vendas conferida;|^Configuração:|^Conferência:|^Execução automática antes das 22h/.test(err?.message||''))console.error(err.message);
   console.error('Falha no fechamento. Confira, no App7 ou na Vercel, se o dia foi recebido antes de repetir. Nenhum dado de venda é impresso no log.');process.exitCode=1;});
-module.exports={endpoint,diaDaExecucao,diasDaExecucao,enviar,publicar};
+module.exports={pedirRecibo,linhasDoRecibo,conferir,endpoint,diaDaExecucao,diasDaExecucao,exigirHorarioAutomatico,horaDeBrasilia,credenciais,identidadePem,enviar,publicar};

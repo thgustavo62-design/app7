@@ -1,7 +1,9 @@
 name: Fechamento de vendas e estoque App7
+# RESERVA: o coletor principal é a tarefa agendada do ChatGPT (22h30 de Brasília). Este workflow roda às 00h43 de Brasília (03:43 UTC, fora da hora cheia)
+# e relê o dia que acabou de fechar; o banco guarda a captura mais nova por loja e dia, então não duplica. Só roda se VENDAS_CLOUD_ATIVO for "true".
 on:
   schedule:
-    - cron: "0 1 * * *"
+    - cron: "43 3 * * *"
   workflow_dispatch:
     inputs:
       dia:

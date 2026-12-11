@@ -120,3 +120,19 @@ test('produtosPorDia: só dias fechados, só os códigos e nomes pedidos (zeros 
   assert.deepEqual(r.dias,['2026-12-07','2026-12-09']); assert.deepEqual(r.linhas.map(l=>[l.dia,l.codigo,l.unidades]).sort(),[['2026-12-07','0007',2],['2026-12-07','9',1],['2026-12-09','7',3]]);
   assert.equal((await m.produtosPorDia(3,{desde:'2026-12-08',codigos:['7']})).linhas.length,1);
 });
+
+test('execução automática: só depois das 22h de Brasília (ou na janela da reserva depois da meia-noite); antes disso para com erro claro e não manda o dia anterior',()=>{
+  const {exigirHorarioAutomatico:ok,horaDeBrasilia,diaDaExecucao}=require('../scripts/coleta-extra/fechamento-cloud');
+  const br=(dia,hm)=>Date.parse(dia+'T'+hm+':00-03:00');
+  assert.equal(horaDeBrasilia(br('2026-12-10','21:59')),21);
+  assert.throws(()=>ok(br('2026-12-10','21:59')),/antes das 22h de Brasília: nada coletado e nada enviado/);
+  assert.throws(()=>ok(br('2026-12-10','12:00')),/Agende para 22h30/);
+  assert.throws(()=>ok(br('2026-12-11','06:00')),/antes das 22h/,'a reserva só vale até as 06h');
+  assert.doesNotThrow(()=>ok(br('2026-12-10','22:00')));
+  assert.doesNotThrow(()=>ok(br('2026-12-10','22:30')));
+  assert.doesNotThrow(()=>ok(br('2026-12-11','00:43')),'a reserva do GitHub (00h43) relê o dia já fechado');
+  assert.doesNotThrow(()=>ok(br('2026-12-11','05:59')));
+  assert.doesNotThrow(()=>ok(br('2026-12-10','12:00'),'2026-12-09'),'dia informado à mão não depende do relógio');
+  assert.equal(diaDaExecucao(br('2026-12-10','22:30')),'2026-12-10','às 22h30 o dia coletado é o de hoje');
+  assert.equal(diaDaExecucao(br('2026-12-11','00:43')),'2026-12-10','na reserva, o dia que acabou de fechar');
+});
