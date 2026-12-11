@@ -1,5 +1,6 @@
 // Agente criativo com o ChatGPT PELO CHROME (sem API): o agente (processo separado) sobe a ponte, uma "extensão" simulada busca o pedido,
 // responde como o ChatGPT (JSON dentro de bloco de código) e o agente monta a arte da marca, entrega o rascunho e manda ao Drive. Nada publica.
+process.env.CRIATIVO_ATIVO = 'true'; /* estes testes exercitam o agente criativo ligado; desligado é o padrão (tests/criativo-desativado.test.js) */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');

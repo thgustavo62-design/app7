@@ -76,6 +76,9 @@ module.exports = handle(async (req, res) => {
       const j = await b.pegar(String(q.nome || 'pc').slice(0, 60));
       return send(res, 200, { job: j ? F.publico(j) : null });
     }
+    const criativoOff = () => !cfg().criativoAtivo;
+    if ((acao === 'criativo-fila' || acao === 'criativo-ajustes') && criativoOff()) return send(res, 200, { itens: [], exportar: [], semPreview: [], aprovadas: [], descartadas: [], desativado: true });
+    if ((acao === 'rascunho' || acao === 'refazer-artes') && criativoOff()) return send(res, 409, { error: "O agente criativo está desativado. Para reativar, defina CRIATIVO_ATIVO=true no servidor." });
     if (acao === 'criativo-fila') { const C = require('../lib/criacao'), F2 = require('../lib/feed'); const dr = F2.novoDrive(cfg().serviceAccount), itens = await C.filaCriacao(getRepo(), SISTEMA, { drive: dr, dias: Number(process.env.N7_FILA_DIAS) || 7 }), aj = await C.filaAjustes(getRepo(), SISTEMA, { drive: dr }); return send(res, 200, { itens: [...aj.itens, ...itens], exportar: aj.exportar, semPreview: aj.semPreview, aprovadas: aj.aprovadas, descartadas: aj.descartadas }); }
     if (acao === 'aprendido') { if (req.method !== 'POST') return send(res, 405, { error: 'Método não permitido' }); const C = require('../lib/criacao'), b = await readJson(req, 20000); return send(res, 200, { aprendidos: await C.marcarAprendido(getRepo(), SISTEMA, b.codigos) }); }
     if (acao === 'refazer-artes') { if (req.method !== 'POST') return send(res, 405, { error: 'Método não permitido' }); const C = require('../lib/criacao'), b = await readJson(req, 20000); return send(res, 200, { refazendo: await C.refazerArtes(getRepo(), SISTEMA, b.codigos, b.instrucao) }); }
@@ -145,7 +148,7 @@ module.exports = handle(async (req, res) => {
   if (req.method === 'GET') {
     if (acao === 'estado') {
       const v = await b.ultimoVisto(), seg = v ? (Date.now() - v.visto) / 1000 : null;
-      return send(res, 200, { online: seg != null && seg <= F.ONLINE_S, haSegundos: seg == null ? null : Math.round(seg), nucleos: v && v.info && v.info.nucleos || 0, computador: v && v.info && v.info.nome || '', criativo: !!(v && v.info && v.info.criativo) });
+      return send(res, 200, { online: seg != null && seg <= F.ONLINE_S, haSegundos: seg == null ? null : Math.round(seg), nucleos: v && v.info && v.info.nucleos || 0, computador: v && v.info && v.info.nome || '', criativo: cfg().criativoAtivo && !!(v && v.info && v.info.criativo), criativoDesativado: !cfg().criativoAtivo });
     }
     if (acao === 'cerebro') {                                                              /* o que os agentes rodaram no computador da agência na última vez */
       const x = (await b.analises()).find(y => y.loja === '_cerebro'); if (!x) return send(res, 200, { cerebro: null });

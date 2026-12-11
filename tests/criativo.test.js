@@ -1,5 +1,6 @@
 // Agente Criativo ponta a ponta: o agente (processo separado) busca a fila no site, escreve com a "OpenAI", monta a arte com a identidade da empresa (logo, cores, fontes),
 // cria o design no "Canva", manda legenda + artes para a pasta do post no Drive (falso) e entrega RASCUNHOS (nada publica). Pede ajuste e vê o rascunho ser refeito.
+process.env.CRIATIVO_ATIVO = 'true'; /* estes testes exercitam o agente criativo ligado; desligado é o padrão (tests/criativo-desativado.test.js) */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http'), { spawn } = require('node:child_process');
