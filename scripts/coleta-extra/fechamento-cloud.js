@@ -155,25 +155,55 @@ function identidadeArquivo(arquivo){
     return cliente(createPrivateKey(readFileSync(fd)));
   }finally{closeSync(fd);}
 }
+/* Chave privada em variável de ambiente secreta (APP7_COLETOR_IDENTIDADE_PEM): lida só em memória, nunca impressa nem gravada em disco.
+   Aceita o PEM com quebras reais ou escritas como \n (alguns cofres de segredos guardam numa linha só). */
+function identidadePem(pem){
+  let chave;
+  try{chave=createPrivateKey(String(pem).trim().replace(/\\n/g,'\n'));}
+  catch{throw new Error('Configuração: APP7_COLETOR_IDENTIDADE_PEM não é uma chave privada válida.');}
+  if(chave.asymmetricKeyType!=='ed25519')throw new Error('Configuração: APP7_COLETOR_IDENTIDADE_PEM precisa ser uma chave Ed25519.');
+  return cliente(chave);
+}
+/* Qual credencial usar, em ordem: arquivo de identidade → variável secreta com a chave → chave antiga (VENDAS_COLETOR_TOKEN).
+   Se o arquivo configurado não existe nesta máquina (ambiente recriado a cada execução) e há a variável, usa a variável.
+   Sem nenhuma, falha dizendo qual está faltando; os valores nunca entram nas mensagens. */
+function credenciais(env=process.env,{obrigatoria=true}={}){
+  const arquivo=env.APP7_COLETOR_IDENTIDADE_ARQUIVO, pem=env.APP7_COLETOR_IDENTIDADE_PEM, antiga=env.VENDAS_COLETOR_TOKEN;
+  const marca='_'.repeat(43);
+  if(arquivo){
+    try{return {request:identidadeArquivo(arquivo),token:marca,via:'arquivo',identidade:true};}
+    catch(err){
+      if(err&&err.code==='ENOENT'){
+        if(pem)return {request:identidadePem(pem),token:marca,via:'variavel',identidade:true};
+        throw new Error('Configuração: o arquivo de APP7_COLETOR_IDENTIDADE_ARQUIVO não existe nesta máquina (ambiente recriado?). Guarde a chave na variável secreta APP7_COLETOR_IDENTIDADE_PEM.');
+      }
+      throw err;
+    }
+  }
+  if(pem)return {request:identidadePem(pem),token:marca,via:'variavel',identidade:true};
+  if(keyOk(antiga))return {request:fetch,token:antiga,via:'chave-antiga',identidade:false};
+  if(!obrigatoria)return {request:fetch,token:antiga,via:'nenhuma',identidade:false};
+  throw new Error('Configuração: faltam as duas credenciais do App7. Falta a identidade do coletor (APP7_COLETOR_IDENTIDADE_ARQUIVO ou APP7_COLETOR_IDENTIDADE_PEM)'+(antiga?' e a chave antiga VENDAS_COLETOR_TOKEN está inválida.':' e falta a chave antiga (VENDAS_COLETOR_TOKEN).'));
+}
 async function main(){
   // Às 22h, publicação do dia corrente. Um backfill não dispara redeploy por padrão.
   const modo=process.env.FECHAMENTO_DIA||'', apenasEstoque=modo==='estoque';
   const asked=apenasEstoque?'':modo;
-  exigirHorarioAutomatico(Date.now(),apenasEstoque?'estoque':asked);
+  if(process.argv[2]!=='--sonda')exigirHorarioAutomatico(Date.now(),apenasEstoque?'estoque':asked);
   const dias=diasDaExecucao(Date.now(),asked), preview=process.env.FECHAMENTO_SOMENTE_LEITURA==='true';
   console.log((apenasEstoque?'Estoque do dia ':'Dia a coletar: ')+dias.join(' a ')+(asked?' (informado)':' (automático)')+'.');
-  const identidade=process.env.APP7_COLETOR_IDENTIDADE_ARQUIVO;
-  const request=identidade?identidadeArquivo(identidade):fetch;
-  const token=identidade?'_'.repeat(43):process.env.VENDAS_COLETOR_TOKEN, base=process.env.APP7_URL||APP_ORIGIN;
-  if(process.argv[2]==='--sonda'){
-    if(!identidade)throw new Error('Configure a identidade da nuvem.');
+  const sonda=process.argv[2]==='--sonda', base=process.env.APP7_URL||APP_ORIGIN;
+  const cred=credenciais(process.env,{obrigatoria:!preview||sonda}), {request,token}=cred;
+  console.log('Credencial do App7: '+({arquivo:'identidade (arquivo)',variavel:'identidade (variável secreta)','chave-antiga':'chave antiga',nenhuma:'nenhuma (só leitura)'})[cred.via]+'.');
+  if(sonda){
+    if(!cred.identidade)throw new Error('Configuração: a sonda precisa da identidade do coletor (APP7_COLETOR_IDENTIDADE_ARQUIVO ou APP7_COLETOR_IDENTIDADE_PEM).');
     const r=await request(endpoint(base)+'?acao=sonda',{method:'POST',headers:{'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(14000)});
     const j=await r.json();
     if(!r.ok||j.identidade!=='coletor-nuvem'||j.alterou!==false)throw new Error('Identidade ainda não autorizada.');
     console.log('App7 confirmou a identidade do coletor; nenhum registro alterado.');
     return;
   }
-  if(!preview){endpoint(base);if(!keyOk(token))throw new Error('Configure a chave dedicada do App7 antes da coleta.');}
+  if(!preview){endpoint(base);if(!keyOk(token))throw new Error('Configuração: credencial do App7 inválida antes da coleta.');}
   const comRotor=!asked||process.env.FECHAMENTO_COM_ESTOQUE==='true'&&dias.length===1;
   const {result,rotor}=await ler({dias,login:process.env.EXTRA_FARMA_LOGIN,senha:process.env.EXTRA_FARMA_SENHA,chromium:require('playwright').chromium,comRotor,apenasEstoque});
   if(apenasEstoque){
@@ -192,6 +222,6 @@ async function main(){
   await publicar({result,rotor,comRotor,base,token,redeploy:comRotor&&process.env.APP7_REDEPLOY==='true',request});
 }
 if(require.main===module)main().catch(err=>{
-  if(/^As vendas foram recebidas;|^Leitura das vendas conferida;/.test(err?.message||''))console.error(err.message);
+  if(/^As vendas foram recebidas;|^Leitura das vendas conferida;|^Configuração:|^Execução automática antes das 22h/.test(err?.message||''))console.error(err.message);
   console.error('Falha no fechamento. Confira, no App7 ou na Vercel, se o dia foi recebido antes de repetir. Nenhum dado de venda é impresso no log.');process.exitCode=1;});
-module.exports={endpoint,diaDaExecucao,diasDaExecucao,exigirHorarioAutomatico,horaDeBrasilia,enviar,publicar};
+module.exports={endpoint,diaDaExecucao,diasDaExecucao,exigirHorarioAutomatico,horaDeBrasilia,credenciais,identidadePem,enviar,publicar};
