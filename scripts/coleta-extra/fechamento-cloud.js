@@ -147,6 +147,38 @@ async function publicar({result,rotor,comRotor,base,token,redeploy,request=fetch
     }
   }
 }
+/* Conferência no fim: pergunta ao App7 o que ficou gravado do dia (sem valores) e imprime uma linha por loja. Devolve as pendências. */
+async function pedirRecibo({base,token,dia,request=fetch}){
+  const params=new URLSearchParams({acao:'recibo',dia});
+  const r=await request(endpoint(base)+'?'+params,{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:'{}',signal:AbortSignal.timeout(20000)});
+  if(!r.ok)throw new Error('Recibo não obtido (HTTP '+r.status+').');
+  const j=await r.json();
+  if(j.ok!==true||j.dia!==dia||!j.lojas||!j.lojas[3]||!j.lojas[4])throw new Error('Recibo inválido do App7.');
+  return j;
+}
+function linhasDoRecibo(j,{comEstoque=true,comVendas=true}={}){
+  const falta=[], linhas=[[3,'Minas Farma'],[4,'Farma e Farma']].map(([id,nome])=>{
+    const l=j.lojas[id], partes=[];
+    if(comVendas)partes.push(l.fechamento?'vendas ok (capturado em '+l.capturadoEm+')':'vendas FALTANDO'+(l.capturadoEm?' (captura de '+l.capturadoEm+' é anterior ao fechamento das 22h)':''));
+    if(comEstoque)partes.push(l.estoque?'estoque ok':'estoque FALTANDO');
+    if(comVendas&&!l.fechamento)falta.push('vendas da loja '+id);
+    if(comEstoque&&!l.estoque)falta.push('estoque da loja '+id);
+    return 'Recibo '+j.dia+' · loja '+id+' ('+nome+'): '+partes.join(' · ');
+  });
+  return {linhas,falta};
+}
+async function conferir({base,token,dias,comEstoque,comVendas=true,request=fetch}){
+  let pendencias=[];
+  for(const dia of dias){
+    let j;
+    try{j=await pedirRecibo({base,token,dia,request});}
+    catch(err){console.error('ATENÇÃO: não foi possível conferir o recibo de '+dia+': '+err.message);pendencias.push('recibo de '+dia+' não obtido');continue;}
+    const {linhas,falta}=linhasDoRecibo(j,{comEstoque:comEstoque&&dia===dias[0],comVendas});
+    linhas.forEach(l=>console.log(l));
+    if(falta.length){console.error('ATENÇÃO: faltando em '+dia+': '+falta.join(', ')+'.');pendencias=pendencias.concat(falta.map(f=>f+' em '+dia));}
+  }
+  return pendencias;
+}
 function identidadeArquivo(arquivo){
   const fd=openSync(arquivo,constants.O_RDONLY|constants.O_NOFOLLOW);
   try {
@@ -212,6 +244,8 @@ async function main(){
     await enviarRotor({token,snapshot:rotor,request});
     console.log('App7 confirmou o estoque das duas lojas em '+dias[0]+'.');
     if(process.env.APP7_REDEPLOY==='true')console.log('Redeploy: '+await pedirRedeploy({base,token,dia:dias[0],request})+'.');
+    const falta=await conferir({base,token,dias:[dias[0]],comEstoque:true,comVendas:false,request});
+    if(falta.length)throw new Error('Conferência: o App7 não tem tudo gravado: '+falta.join('; ')+'.');
     return;
   }
   if(preview){
@@ -220,8 +254,10 @@ async function main(){
     return;
   }
   await publicar({result,rotor,comRotor,base,token,redeploy:comRotor&&process.env.APP7_REDEPLOY==='true',request});
+  const pendencias=await conferir({base,token,dias,comEstoque:comRotor,request});
+  if(pendencias.length)throw new Error('Conferência: o App7 não tem tudo gravado: '+pendencias.join('; ')+'.');
 }
 if(require.main===module)main().catch(err=>{
-  if(/^As vendas foram recebidas;|^Leitura das vendas conferida;|^Configuração:|^Execução automática antes das 22h/.test(err?.message||''))console.error(err.message);
+  if(/^As vendas foram recebidas;|^Leitura das vendas conferida;|^Configuração:|^Conferência:|^Execução automática antes das 22h/.test(err?.message||''))console.error(err.message);
   console.error('Falha no fechamento. Confira, no App7 ou na Vercel, se o dia foi recebido antes de repetir. Nenhum dado de venda é impresso no log.');process.exitCode=1;});
-module.exports={endpoint,diaDaExecucao,diasDaExecucao,exigirHorarioAutomatico,horaDeBrasilia,credenciais,identidadePem,enviar,publicar};
+module.exports={pedirRecibo,linhasDoRecibo,conferir,endpoint,diaDaExecucao,diasDaExecucao,exigirHorarioAutomatico,horaDeBrasilia,credenciais,identidadePem,enviar,publicar};

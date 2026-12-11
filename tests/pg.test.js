@@ -105,3 +105,24 @@ test('postgres: copiar da planilha (memória) para o Postgres e de volta, com co
   await copyTab(mem, d, 'Metas');                                                      /* copiar de novo não duplica */
   assert.equal((await d.readMany(['Metas'])).Metas.rows.length, mem.t.Metas.length);
 });
+
+test('postgres: recibo do dia lê o fechamento (quando foi capturado) e o estoque gravado, sem valores', { skip }, async () => {
+  const d = await fresh();
+  const S = require('../lib/coleta-vendas'), R = require('../lib/rotor-cloud'), antes = process.env.VENDAS_DATABASE_URL;
+  process.env.VENDAS_DATABASE_URL = URL_;
+  try {
+    const vendas = S.backend(), rotor = new R.Pg(d), dia = '2026-12-10';
+    await vendas.ready(); await rotor.ready();
+    await d.pool.query("DELETE FROM n7.coleta_vendas_dia WHERE dia=$1", [dia]);
+    await d.pool.query("DELETE FROM n7.rotor_estoque_dia WHERE dia=$1", [dia]);
+    const snap = loja => ({ loja, dia, totalCentavos: 1000, compras: 1, linhas: 1, unidades: 1, categorias: [{ nome: 'X', unidades: 1, centavos: 1000 }], produtos: [{ codigo: '1', nome: 'P', tipo: 'produto', unidades: 1, centavos: 1000 }], capturadoEm: '2026-12-11T01:30:00.000Z' });
+    assert.deepEqual(await vendas.recibo(dia), { 3: null, 4: null });
+    assert.equal(await rotor.recibo(dia), null);
+    await vendas.salvar(snap(3));
+    assert.deepEqual(await vendas.recibo(dia), { 3: { capturadoEm: '2026-12-11T01:30:00.000Z' }, 4: null });
+    await rotor.salvar({ dia, coletadoEm: '2026-12-11T01:31:00.000Z', linhas: 5, lojas: { M: {}, F: {} }, inventario: null });
+    const e = await rotor.recibo(dia);
+    assert.equal(e.coletadoEm, '2026-12-11T01:31:00.000Z'); assert.deepEqual([...e.lojas].sort(), ['F', 'M']);
+    await d.pool.query("DELETE FROM n7.coleta_vendas_dia WHERE dia=$1", [dia]); await d.pool.query("DELETE FROM n7.rotor_estoque_dia WHERE dia=$1", [dia]);
+  } finally { if (antes === undefined) delete process.env.VENDAS_DATABASE_URL; else process.env.VENDAS_DATABASE_URL = antes; }
+});

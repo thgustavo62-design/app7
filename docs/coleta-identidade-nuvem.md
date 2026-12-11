@@ -12,3 +12,6 @@ A coleta mantém Extra Farma em modo somente consulta. A chave atual do GitHub c
 4. A coleta diária do ChatGPT é em America/Sao_Paulo. Para um atraso, informe a data de negócio fechada em `FECHAMENTO_DIA` e `FECHAMENTO_COM_ESTOQUE=true` para incluir ambos os catálogos no mesmo processo; não use a data atual em UTC.
 
 A assinatura expira em dois minutos, é vinculada ao destino, à ação, à data (quando aplicável) e ao corpo da solicitação. Reenvio do mesmo dado não substitui uma captura de vendas mais nova; o deploy continua usando a reserva idempotente existente. A identidade não libera login, consultas de clientes, gravação de preços nem acesso direto ao banco.
+
+## Recibo (conferência no fim de cada rodada)
+Depois de enviar, o script chama `POST /api/coletavendas?acao=recibo&dia=AAAA-MM-DD` (assinado, só leitura) e imprime uma linha por loja: `Recibo 2026-12-10 · loja 3 (Minas Farma): vendas ok (capturado em …) · estoque ok`, ou `FALTANDO`. A resposta só traz, por loja, se há fechamento gravado (captura depois das 22h), o `capturadoEm` e se o estoque (Rotor) do dia foi gravado; nenhum valor de venda. Se algo falta, o script escreve `ATENÇÃO: faltando…` no erro padrão e termina com erro. Em rodadas de recuperação de um dia antigo o estoque não é cobrado (o catálogo mostra o saldo atual).

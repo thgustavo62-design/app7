@@ -21,6 +21,12 @@ function handler({ backend=S.backend, rotorBackend=R.backend, auth=authUser, tok
         if(q.acao==='sonda')return send(res,200,{ok:true,identidade:'coletor-nuvem',alterou:false});
       }
       const ler=legada?limite=>readJson(req,limite):()=>bodyCloud;
+      if(q.acao==='recibo'){                                   /* só leitura: o que ficou gravado para o dia, sem nenhum valor de venda */
+        if(!S.dataValida(q.dia))return send(res,400,{error:'Informe o dia no formato AAAA-MM-DD.'});
+        const [v,e]=await Promise.all([backend().recibo(q.dia),rotorBackend().recibo(q.dia)]);
+        const lojas=Object.fromEntries([[3,'M'],[4,'F']].map(([id,k])=>[id,{fechamento:!!v[id]&&S.ehFechamento(q.dia,v[id].capturadoEm),capturadoEm:v[id]?v[id].capturadoEm:null,estoque:!!e&&e.lojas.includes(k)}]));
+        return send(res,200,{ok:true,dia:q.dia,lojas,estoqueColetadoEm:e?e.coletadoEm:null},{'Cache-Control':'no-store'});
+      }
       if(q.acao==='rotor'){
         if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return send(res,415,{error:'Use application/json.'});
         const limite=2000000;
