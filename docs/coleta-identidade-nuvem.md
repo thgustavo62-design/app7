@@ -1,5 +1,7 @@
 # Identidade da coleta no computador em nuvem
 
+**Papéis:** principal = tarefa do ChatGPT às 22h30 (America/Sao_Paulo); reserva = GitHub Actions às 00h43; extensão do Chrome = desligada. A execução automática recusa rodar entre 06h e 22h de Brasília (para não reenviar o dia anterior); depois da meia-noite, até 06h, ela relê o dia que acabou de fechar.
+
 A coleta mantém Extra Farma em modo somente consulta. A chave atual do GitHub continua protegida e não precisa ser transferida nem desativada na Vercel. A coleta do GitHub pode ficar desabilitada por `VENDAS_CLOUD_ATIVO=false`.
 
 1. Crie um par Ed25519 no computador dedicado, em diretório 0700 e arquivo privado 0600, fora do checkout. A chave privada não sai desse computador.
