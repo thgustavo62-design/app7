@@ -126,3 +126,19 @@ test('postgres: recibo do dia lê o fechamento (quando foi capturado) e o estoqu
     await d.pool.query("DELETE FROM n7.coleta_vendas_dia WHERE dia=$1", [dia]); await d.pool.query("DELETE FROM n7.rotor_estoque_dia WHERE dia=$1", [dia]);
   } finally { if (antes === undefined) delete process.env.VENDAS_DATABASE_URL; else process.env.VENDAS_DATABASE_URL = antes; }
 });
+
+test('postgres: assinaturas de notificação (salvar, trocar dono, remover só do dono) e o dia avisado uma vez só', { skip }, async () => {
+  const d = await fresh(), { Pg } = require('../lib/push-store'), store = new Pg(d);
+  await store.ready();
+  await d.pool.query("DELETE FROM n7.push_assinaturas WHERE endpoint LIKE 'https://push.teste.pg/%'"); await d.pool.query("DELETE FROM n7.push_envios WHERE dia='2026-12-10'");
+  const base = { p256dh: 'A'.repeat(22), auth: 'B'.repeat(22) };
+  await store.salvar({ endpoint: 'https://push.teste.pg/1', email: 'a@x.test', lojas: [3, 4], valores: true, aparelho: 'cel', ...base });
+  await store.salvar({ endpoint: 'https://push.teste.pg/1', email: 'a@x.test', lojas: [4], valores: false, aparelho: 'cel novo', ...base });   /* mesmo aparelho: atualiza */
+  let minhas = await store.doUsuario('a@x.test'); assert.equal(minhas.length, 1); assert.deepEqual([minhas[0].lojas, minhas[0].valores, minhas[0].aparelho], [[4], false, 'cel novo']);
+  assert.equal(await store.remover('https://push.teste.pg/1', 'outra@x.test'), false, 'só o dono remove'); assert.equal((await store.doUsuario('a@x.test')).length, 1);
+  assert.equal((await store.todas()).some(s => s.endpoint === 'https://push.teste.pg/1'), true);
+  assert.equal(await store.remover('https://push.teste.pg/1', 'a@x.test'), true); assert.equal((await store.doUsuario('a@x.test')).length, 0);
+  assert.equal(await store.reservarEnvio('2026-12-10'), true); assert.equal(await store.reservarEnvio('2026-12-10'), false, 'o dia só é avisado uma vez');
+  await store.registrarEnvio('2026-12-10', { enviadas: 1 });
+  await d.pool.query("DELETE FROM n7.push_envios WHERE dia='2026-12-10'");
+});

@@ -253,7 +253,7 @@
     cerebro: () => [["", "Hoje"], ["clientes", "Clientes"], ["radar", "Radar"], ["agentes", "Agentes 3D"], ["servicos", "Serviços 3D"], ["conexoes", "Conexões"], ["memoria", "Memória"], ["regras", "Como pensa"]],
     inteligencia: () => CLIENTS.filter(c => has(c, "promocoes")).map(c => [c.id, c.name]),
     artes: () => CLIENTS.filter(c => has(c, "redes") || has(c, "criativos")).map(c => [c.id, c.name]),
-    config: () => [["usuarios", "Usuários"], ["clientes", "Clientes e serviços"], ["fontes", "Fontes de dados"]]
+    config: () => [["usuarios", "Usuários"], ["clientes", "Clientes e serviços"], ["fontes", "Fontes de dados"], ["notificacoes", "Notificações"]]
   };
   const subsOf = id => (byId[id] ? clientSubs(byId[id]) : NAVSUB[id] ? NAVSUB[id]() : []);
   let navAt = { id: "painel", sub: "" };
