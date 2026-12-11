@@ -1,5 +1,7 @@
 # Identidade da coleta no computador em nuvem
 
+> **Desligada desde 11/12.** O fechamento usa só o GitHub Actions (veja `coleta-extra.md`). Para revogar, remova `VENDAS_COLETOR_CHAVE_PUBLICA` da Vercel e publique de novo. Este roteiro fica como referência caso seja preciso trocar de coletor.
+
 A coleta mantém Extra Farma em modo somente consulta. A chave atual do GitHub continua protegida e não precisa ser transferida nem desativada na Vercel. A coleta do GitHub pode ficar desabilitada por `VENDAS_CLOUD_ATIVO=false`.
 
 1. Crie um par Ed25519 no computador dedicado, em diretório 0700 e arquivo privado 0600, fora do checkout. A chave privada não sai desse computador.

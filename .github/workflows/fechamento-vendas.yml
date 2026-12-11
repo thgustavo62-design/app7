@@ -1,7 +1,13 @@
 name: Fechamento de vendas e estoque App7
 on:
+  # Coletor único do fechamento. O cron do GitHub é "melhor esforço": na virada da hora ele atrasa
+  # ou some (10/12 rodou 14h depois; 11/12 não rodou). Por isso há três horários fora da hora cheia.
+  # Cada rodada relê o dia fechado inteiro; a captura mais nova substitui a anterior e o redeploy
+  # já registrado não se repete. Horários em UTC: 22h17, 00h43 e 07h11 de Brasília.
   schedule:
-    - cron: "0 1 * * *"
+    - cron: "17 1 * * *"
+    - cron: "43 3 * * *"
+    - cron: "11 10 * * *"
   workflow_dispatch:
     inputs:
       dia:
