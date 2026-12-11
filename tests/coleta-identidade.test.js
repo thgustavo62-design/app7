@@ -1,0 +1,27 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {generateKeyPairSync}=require('node:crypto');
+const {autorizado,cliente}=require('../lib/coleta-identidade');
+const instante=1796995800000;
+test('identidade da nuvem assina destino e corpo, não encaminha a chave antiga',async()=>{
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+ const publica=publicKey.export({type:'spki',format:'der'}).toString('base64url');
+ const body={loja:3,dia:'2026-12-10'}, opts={method:'POST',headers:{authorization:'Bearer ignorar'},body:JSON.stringify(body)};
+ const url='https://app7-eight.vercel.app/api/coletavendas';
+ const enviar=cliente(privateKey,(target,req)=>({target,req}),()=>instante);
+ const req=(await enviar(url,opts)).req;
+ const cabecalho=req.headers.get('x-app7-coleta-assinatura');
+ assert.equal(req.headers.get('authorization'),null);
+ assert.equal(req.redirect,'error');
+ const p={publica,cabecalho,body,q:{},now:new Date(instante)};
+ assert.equal(autorizado(p),true);
+ assert.equal(autorizado({...p,body:{...body,loja:4}}),false);
+ assert.equal(autorizado({...p,q:{acao:'redeploy',dia:body.dia}}),false);
+ assert.equal(autorizado({...p,now:instante+120001}),false);
+ assert.equal(autorizado({...p,now:instante-120001}),false);
+ assert.equal(autorizado({...p,publica:''}),false);
+ assert.equal(autorizado({...p,cabecalho:'v1.invalido'}),false);
+ assert.throws(()=>enviar('https://example.com/api/coletavendas',opts),/Destino não autorizado/);
+ assert.throws(()=>enviar(url+'?acao=sonda&acao=sonda',opts),/Destino não autorizado/);
+});

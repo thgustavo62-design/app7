@@ -1,5 +1,8 @@
 'use strict';
 const C=require('./extension/core');
+const {cliente}=require('../../lib/coleta-identidade');
+const {createPrivateKey}=require('node:crypto');
+const {readFileSync,constants,openSync,closeSync,fstatSync}=require('node:fs');
 const extraRead=require('./extension/source-dom');
 const {lerRotor,enviarRotor}=require('./rotor-cloud');
 const START='https://extra-farma-saas.vercel.app/vendas';
@@ -134,20 +137,38 @@ async function publicar({result,rotor,comRotor,base,token,redeploy,request=fetch
     }
   }
 }
+function identidadeArquivo(arquivo){
+  const fd=openSync(arquivo,constants.O_RDONLY|constants.O_NOFOLLOW);
+  try {
+    const st=fstatSync(fd);
+    if(!st.isFile()||(st.mode&0o077)!==0||(process.getuid&&st.uid!==process.getuid())||st.size>4096)throw new Error('Proteja o arquivo de identidade do coletor.');
+    return cliente(createPrivateKey(readFileSync(fd)));
+  }finally{closeSync(fd);}
+}
 async function main(){
   // Às 22h, publicação do dia corrente. Um backfill não dispara redeploy por padrão.
   const modo=process.env.FECHAMENTO_DIA||'', apenasEstoque=modo==='estoque';
   const asked=apenasEstoque?'':modo, dias=diasDaExecucao(Date.now(),asked), preview=process.env.FECHAMENTO_SOMENTE_LEITURA==='true';
-  const token=process.env.VENDAS_COLETOR_TOKEN, base=process.env.APP7_URL||APP_ORIGIN;
+  const identidade=process.env.APP7_COLETOR_IDENTIDADE_ARQUIVO;
+  const request=identidade?identidadeArquivo(identidade):fetch;
+  const token=identidade?'_'.repeat(43):process.env.VENDAS_COLETOR_TOKEN, base=process.env.APP7_URL||APP_ORIGIN;
+  if(process.argv[2]==='--sonda'){
+    if(!identidade)throw new Error('Configure a identidade da nuvem.');
+    const r=await request(endpoint(base)+'?acao=sonda',{method:'POST',headers:{'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(14000)});
+    const j=await r.json();
+    if(!r.ok||j.identidade!=='coletor-nuvem'||j.alterou!==false)throw new Error('Identidade ainda não autorizada.');
+    console.log('App7 confirmou a identidade do coletor; nenhum registro alterado.');
+    return;
+  }
   if(!preview){endpoint(base);if(!keyOk(token))throw new Error('Configure a chave dedicada do App7 antes da coleta.');}
-  const comRotor=!asked;
+  const comRotor=!asked||process.env.FECHAMENTO_COM_ESTOQUE==='true'&&dias.length===1;
   const {result,rotor}=await ler({dias,login:process.env.EXTRA_FARMA_LOGIN,senha:process.env.EXTRA_FARMA_SENHA,chromium:require('playwright').chromium,comRotor,apenasEstoque});
   if(apenasEstoque){
     if(!rotor)throw new Error('Estoque não validado.');
     if(preview){console.log('Estoque conferido nas duas lojas; nenhum envio.');return;}
-    await enviarRotor({token,snapshot:rotor});
+    await enviarRotor({token,snapshot:rotor,request});
     console.log('App7 confirmou o estoque das duas lojas em '+dias[0]+'.');
-    if(process.env.APP7_REDEPLOY==='true')console.log('Redeploy: '+await pedirRedeploy({base,token,dia:dias[0]})+'.');
+    if(process.env.APP7_REDEPLOY==='true')console.log('Redeploy: '+await pedirRedeploy({base,token,dia:dias[0],request})+'.');
     return;
   }
   if(preview){
@@ -155,7 +176,7 @@ async function main(){
     console.log('Leitura verificada nas duas lojas em '+dias.join(', ')+(rotor?' com estoque do Catálogo':'')+'; nenhum envio.');
     return;
   }
-  await publicar({result,rotor,comRotor,base,token,redeploy:comRotor&&process.env.APP7_REDEPLOY==='true'});
+  await publicar({result,rotor,comRotor,base,token,redeploy:comRotor&&process.env.APP7_REDEPLOY==='true',request});
 }
 if(require.main===module)main().catch(err=>{
   if(/^As vendas foram recebidas;|^Leitura das vendas conferida;/.test(err?.message||''))console.error(err.message);

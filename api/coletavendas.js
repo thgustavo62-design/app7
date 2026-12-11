@@ -1,18 +1,31 @@
 const S=require('../lib/coleta-vendas');
+const Cloud=require('../lib/coleta-identidade');
 const R=require('../lib/rotor-cloud');
 const { handle,send,readJson,query }=require('../lib/http');
 const { authUser }=require('../lib/guard');
 
-function handler({ backend=S.backend, rotorBackend=R.backend, auth=authUser, token=()=>process.env.VENDAS_COLETOR_TOKEN, now=()=>new Date(), hook=()=>S.urlHook(process.env.VENDAS_VERCEL_DEPLOY_HOOK,process.env.VENDAS_VERCEL_PROJECT_ID), request=fetch }={}){
+function handler({ backend=S.backend, rotorBackend=R.backend, auth=authUser, token=()=>process.env.VENDAS_COLETOR_TOKEN, publicaCloud=()=>process.env.VENDAS_COLETOR_CHAVE_PUBLICA, now=()=>new Date(), hook=()=>S.urlHook(process.env.VENDAS_VERCEL_DEPLOY_HOOK,process.env.VENDAS_VERCEL_PROJECT_ID), request=fetch }={}){
   return handle(async(req,res)=>{
     if(req.method==='POST'){
-      if(!S.autorizado(req.headers.authorization,token())) return send(res,401,{error:'Chave do coletor inválida ou não configurada.'});
-      const q=query(req);
+      const q=query(req), legada=S.autorizado(req.headers.authorization,token());
+      let bodyCloud;
+      if(!legada){
+        const negado=()=>send(res,401,{error:'Identidade do coletor inválida ou não configurada.'});
+        const assinatura=req.headers['x-app7-coleta-assinatura'], publica=assinatura?publicaCloud():null;
+        if(!publica||!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return negado();
+        const limite=q.acao==='rotor'?2000000:q.acao?4096:1200000;
+        if(Number(req.headers['content-length'])>limite)return send(res,413,{error:'Pedido grande demais.'});
+        if(new URL(req.url,'http://x').searchParams.size!==Object.keys(q).length)return negado();
+        bodyCloud=await readJson(req,limite);
+        if(!Cloud.autorizado({publica,cabecalho:assinatura,body:bodyCloud,q,now:now()}))return negado();
+        if(q.acao==='sonda')return send(res,200,{ok:true,identidade:'coletor-nuvem',alterou:false});
+      }
+      const ler=legada?limite=>readJson(req,limite):()=>bodyCloud;
       if(q.acao==='rotor'){
         if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return send(res,415,{error:'Use application/json.'});
         const limite=2000000;
         if(Number(req.headers['content-length'])>limite)return send(res,413,{error:'Pedido grande demais.'});
-        const d=R.validar(await readJson(req,limite),now());
+        const d=R.validar(await ler(limite),now());
         if(!d)return send(res,400,{error:'O Rotor exige o catálogo conferido e fechado para as duas lojas.'});
         const gravado=await rotorBackend().salvar(d);
         return send(res,200,{ok:true,dia:d.dia,coletadoEm:d.coletadoEm,gravado});
@@ -32,7 +45,7 @@ function handler({ backend=S.backend, rotorBackend=R.backend, auth=authUser, tok
       if(q.acao)return send(res,400,{error:'Ação desconhecida.'});
       if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return send(res,415,{error:'Use application/json.'});
       if(Number(req.headers['content-length'])>1200000) return send(res,413,{error:'Pedido grande demais.'});
-      const snapshot=S.validar(await readJson(req,1200000),now());
+      const snapshot=S.validar(await ler(1200000),now());
       if(!snapshot) return send(res,400,{error:'Envie somente loja, dia e totais validados.'});
       const gravado=await backend().salvar(snapshot);
       return send(res,200,{ok:true,gravado,loja:snapshot.loja,dia:snapshot.dia});
