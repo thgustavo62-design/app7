@@ -1,11 +1,38 @@
 const S=require('../lib/coleta-vendas');
 const Cloud=require('../lib/coleta-identidade');
 const R=require('../lib/rotor-cloud');
-const { handle,send,readJson,query }=require('../lib/http');
+const { handle,send,readJson,query,sameSiteRequest }=require('../lib/http');
+const Push=require('../lib/push');
+const PushStore=require('../lib/push-store');
 const { authUser }=require('../lib/guard');
 
-function handler({ backend=S.backend, rotorBackend=R.backend, auth=authUser, token=()=>process.env.VENDAS_COLETOR_TOKEN, publicaCloud=()=>process.env.VENDAS_COLETOR_CHAVE_PUBLICA, now=()=>new Date(), hook=()=>S.urlHook(process.env.VENDAS_VERCEL_DEPLOY_HOOK,process.env.VENDAS_VERCEL_PROJECT_ID), request=fetch }={}){
+function handler({ backend=S.backend, rotorBackend=R.backend, auth=authUser, token=()=>process.env.VENDAS_COLETOR_TOKEN, publicaCloud=()=>process.env.VENDAS_COLETOR_CHAVE_PUBLICA, now=()=>new Date(), pushStore=()=>PushStore.backend(), usuarioDe=async email=>require('../lib/model').findUser(require('../lib/db').getRepo(),email), enviarPush=Push.enviarReal, vapid=()=>Push.vapidDe(), hook=()=>S.urlHook(process.env.VENDAS_VERCEL_DEPLOY_HOOK,process.env.VENDAS_VERCEL_PROJECT_ID), request=fetch }={}){
+  /* avisos no celular: rotas de quem está logado (não do coletor); cada pessoa mexe só nos próprios aparelhos */
+  async function avisosDoUsuario(req,res,q){
+    if(!sameSiteRequest(req))return send(res,403,{error:'Pedido de origem desconhecida'});
+    const u=await auth(req); if(!u)return send(res,401,{error:'Entre no App7.'});
+    const permitidas=S.lojasPermitidas(u); if(!permitidas.length)return send(res,403,{error:'Nenhuma loja autorizada neste perfil.'});
+    const store=pushStore(), email=String(u.email).toLowerCase(), corpo=await readJson(req,4096);
+    if(q.acao==='push-assinar'){
+      const s=corpo&&corpo.subscription, k=s&&s.keys, b64=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{16,200}={0,2}$/.test(x);
+      if(!s||typeof s.endpoint!=='string'||!/^https:\/\/[^\s]{10,480}$/.test(s.endpoint)||!k||!b64(k.p256dh)||!b64(k.auth))return send(res,400,{error:'Assinatura de notificação inválida.'});
+      const lojas=(Array.isArray(corpo.lojas)?corpo.lojas:[]).map(Number).filter((n,i,a)=>permitidas.includes(n)&&a.indexOf(n)===i);
+      if(!lojas.length)return send(res,400,{error:'Escolha pelo menos uma loja que você pode ver.'});
+      await store.salvar({endpoint:s.endpoint,email,p256dh:k.p256dh,auth:k.auth,lojas,valores:corpo.valores!==false,aparelho:String(corpo.aparelho||'').replace(/[\u0000-\u001f]/g,'').slice(0,80)});
+      return send(res,200,{ok:true,lojas});
+    }
+    if(q.acao==='push-cancelar'){
+      if(!corpo||typeof corpo.endpoint!=='string')return send(res,400,{error:'Informe o aparelho.'});
+      return send(res,200,{ok:true,removida:await store.remover(corpo.endpoint,email)});
+    }
+    if(q.acao==='push-testar'){
+      if(!vapid())return send(res,409,{error:'Faltam as chaves de notificação no servidor (VAPID_PUBLIC_KEY e VAPID_PRIVATE_KEY).'});
+      return send(res,200,{ok:true,...await Push.enviarTeste({email,store,enviar:enviarPush,vapid:vapid()})});
+    }
+    return send(res,400,{error:'Ação desconhecida.'});
+  }
   return handle(async(req,res)=>{
+    if(req.method==='POST'&&String(query(req).acao||'').startsWith('push-'))return avisosDoUsuario(req,res,query(req));
     if(req.method==='POST'){
       const q=query(req), legada=S.autorizado(req.headers.authorization,token());
       let bodyCloud;
@@ -54,6 +81,8 @@ function handler({ backend=S.backend, rotorBackend=R.backend, auth=authUser, tok
       const snapshot=S.validar(await ler(1200000),now());
       if(!snapshot) return send(res,400,{error:'Envie somente loja, dia e totais validados.'});
       const gravado=await backend().salvar(snapshot);
+      /* quando as duas lojas fecham o dia, avisa os celulares (uma vez por dia); falha de aviso nunca derruba a gravação */
+      try{await Promise.race([Push.aposFechamento({dia:snapshot.dia,backend:backend(),store:pushStore(),usuarioDe,enviar:enviarPush,now:now(),vapid:vapid()}),new Promise(r=>setTimeout(r,9000))]);}catch{/* o aviso é secundário */}
       return send(res,200,{ok:true,gravado,loja:snapshot.loja,dia:snapshot.dia});
     }
     if(req.method!=='GET') return send(res,405,{error:'Método não permitido.'},{Allow:'GET, POST'});
@@ -62,6 +91,10 @@ function handler({ backend=S.backend, rotorBackend=R.backend, auth=authUser, tok
     const permitidas=S.lojasPermitidas(u);
     if(!permitidas.length)return send(res,403,{error:'Nenhuma loja autorizada neste perfil.'});
     const q=query(req);
+    if(q.acao==='push-estado'){                                  /* tela Configurações > Notificações: chave pública, lojas da pessoa e os aparelhos dela */
+      const email=String(u.email).toLowerCase(), proprias=await pushStore().doUsuario(email), v=vapid();
+      return send(res,200,{configurado:!!v,chavePublica:v?v.publicKey:'',lojas:permitidas.map(id=>({id,nome:Push.NOMES[id]})),aparelhos:proprias.map(s=>({endpoint:s.endpoint,aparelho:s.aparelho,lojas:s.lojas,valores:s.valores,criadoEm:s.criadoEm}))},{'Cache-Control':'no-store'});
+    }
     if((q.loja||q.dia)&&(!['3','4'].includes(q.loja)||!S.dataValida(q.dia)))return send(res,400,{error:'Loja ou dia inválido.'});
     if(q.loja&&!permitidas.includes(Number(q.loja)))return send(res,403,{error:'Loja não autorizada neste perfil.'});
     const dados=(await backend().listar({loja:Number(q.loja),dia:q.dia})).filter(x=>permitidas.includes(x.loja));

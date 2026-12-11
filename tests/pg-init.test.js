@@ -52,9 +52,9 @@ test('outro erro (permissão, SQL inválido) não é repetido', async () => {
   assert.equal(p.soltas, 1);
 });
 
-test('os quatro módulos criam suas tabelas pelo ajudante (nenhum volta a rodar o SQL direto no pool)', () => {
+test('os cinco módulos criam suas tabelas pelo ajudante (nenhum volta a rodar o SQL direto no pool)', () => {
   const fs = require('fs'), path = require('path');
-  for (const f of ['pg-driver', 'fila', 'coleta-vendas', 'rotor-cloud']) {
+  for (const f of ['pg-driver', 'fila', 'coleta-vendas', 'rotor-cloud', 'push-store']) {
     const src = fs.readFileSync(path.join(__dirname, '..', 'lib', f + '.js'), 'utf8');
     assert.match(src, /pg-init"\)\.criar\(/, `${f} usa pg-init`);
     assert.ok(!/pool\.query\((SCHEMA_)?SQL\)/.test(src), `${f} não executa o SQL de criação direto no pool`);

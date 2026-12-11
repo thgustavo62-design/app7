@@ -277,15 +277,15 @@
 
   function render(view, sub, ctx) {
     C = ctx;
-    const tab = ["clientes", "fontes"].includes(sub) ? sub : "usuarios";
+    const tab = ["clientes", "fontes", "notificacoes"].includes(sub) ? sub : "usuarios";
     view.dataset.sub = tab;
     if (ui.edit && ((ui.edit.kind === "client") !== (tab === "clientes"))) ui.edit = null;
     view.innerHTML = `
       <div class="page-head"><div><div class="eyebrow">Sistema · só administradores</div><h1>Configurações</h1>
         <p>Cadastre os clientes com os serviços que a Nova7 presta a cada um (o painel muda conforme o serviço) e dê acesso à equipe e aos usuários dos clientes.</p></div></div>
-      <nav class="subtabs in-side" aria-label="Configurações"><a href="#config/usuarios" ${tab === "usuarios" ? 'aria-current="page"' : ""}>Usuários</a><a href="#config/clientes" ${tab === "clientes" ? 'aria-current="page"' : ""}>Clientes e serviços</a><a href="#config/fontes" ${tab === "fontes" ? 'aria-current="page"' : ""}>Fontes de dados</a></nav>
+      <nav class="subtabs in-side" aria-label="Configurações"><a href="#config/usuarios" ${tab === "usuarios" ? 'aria-current="page"' : ""}>Usuários</a><a href="#config/clientes" ${tab === "clientes" ? 'aria-current="page"' : ""}>Clientes e serviços</a><a href="#config/fontes" ${tab === "fontes" ? 'aria-current="page"' : ""}>Fontes de dados</a><a href="#config/notificacoes" ${tab === "notificacoes" ? 'aria-current="page"' : ""}>Notificações</a></nav>
       <div id="cfg-body" class="view" style="gap:16px"></div>`;
-    if (tab === "clientes") clientsTab(view); else if (tab === "fontes") sourcesTab(view); else usersTab(view);
+    if (tab === "clientes") clientsTab(view); else if (tab === "fontes") sourcesTab(view); else if (tab === "notificacoes") { const host = view.querySelector("#cfg-body"); if (root.N7Notificacoes) root.N7Notificacoes.montar(host, C); else host.innerHTML = '<p class="notice">A tela de notificações não carregou. Recarregue a página.</p>'; } else usersTab(view);
   }
 
   root.N7Settings = { render, _slug: slug, _newKey: newKey, _coletaLinhas: coletaLinhas };
