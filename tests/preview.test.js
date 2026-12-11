@@ -1,4 +1,5 @@
 // Preview das artes no site: o agente avisa as miniaturas (salvarPreviews) e a tela lê cada JPEG do Drive (ARTES/<empresa>/<código>/_preview) pela API.
+process.env.CRIATIVO_ATIVO = 'true'; /* estes testes exercitam o agente criativo ligado; desligado é o padrão (tests/criativo-desativado.test.js) */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const db = require('../lib/db');
