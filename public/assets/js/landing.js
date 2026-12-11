@@ -70,6 +70,11 @@
         if (p.caption) { const c = document.createElement("figcaption"); c.textContent = p.caption; fig.appendChild(c); }
         gal.appendChild(fig);
       });
+      /* último quadrado da grade: convite para ver o resto no Instagram */
+      const more = document.createElement("a");
+      more.className = "ig-more"; more.href = `https://www.instagram.com/${CONTACT.instagram}/`; more.target = "_blank"; more.rel = "noopener";
+      more.innerHTML = '<svg viewBox="0 0 128 126" aria-hidden="true"><use href="#n7"/></svg><b>Ver mais no Instagram</b><span>@' + CONTACT.instagram + "</span>";
+      gal.appendChild(more);
       sec.hidden = false;
     }).catch(() => { /* sem fotos: a seção continua escondida */ });
   }

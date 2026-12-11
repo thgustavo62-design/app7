@@ -1,8 +1,18 @@
 [
   {
+    "src": "feed-midia-constante.jpg",
+    "alt": "Capa de post da Nova7: \"Como fazer sua marca crescer com mídia constante\", com ícones de Instagram e vídeo",
+    "caption": "Mídia constante"
+  },
+  {
     "src": "feed-falta-de-conteudo.jpg",
     "alt": "Post da Nova7: \"O problema não é a falta de conteúdo\", em letras grandes sobre fundo escuro",
     "caption": "O problema não é a falta de conteúdo"
+  },
+  {
+    "src": "feed-sua-empresa.jpg",
+    "alt": "Quadro de um Reels: jovem falando para a câmera, com a legenda \"sua empresa\"",
+    "caption": "Reels com legenda dinâmica"
   },
   {
     "src": "feed-mais-que-posts.jpg",
@@ -10,8 +20,18 @@
     "caption": "Mais que posts, uma estratégia"
   },
   {
+    "src": "feed-viciado-em-resultado.jpg",
+    "alt": "Quadro de um vídeo de entrevista: homem de terno, com a legenda \"viciado em resultado!\"",
+    "caption": "Entrevista editada e legendada"
+  },
+  {
     "src": "feed-nova7-abertura.jpg",
     "alt": "Vinheta de abertura da Nova7 com a logo sobre fundo escuro",
     "caption": "Vinheta: o novo começa agora"
+  },
+  {
+    "src": "feed-o-ceu-e-o-alvo.jpg",
+    "alt": "Post \"O céu é o alvo\", letras em relevo numa parede de madeira, com produtos em uma bancada",
+    "caption": "O céu é o alvo"
   }
 ]
