@@ -21,6 +21,16 @@ function diaDaExecucao(now,asked){
     new Date(asked).toISOString().slice(0,10)!==asked||asked>got)throw new Error('Escolha um dia com fechamento concluído às 22h.');
   return asked;
 }
+/* Execução automática (sem FECHAMENTO_DIA): só vale depois do corte das 22h de Brasília ou na janela da reserva logo após a meia-noite (até 06h),
+   quando o dia que acabou de fechar ainda é "ontem". Entre 06h e 22h o relógio diria "ontem" e o script reenviaria um dia já gravado em vez do de hoje. */
+const JANELA_RESERVA_ATE_HORA=6;
+function horaDeBrasilia(now){return Number(new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hourCycle:'h23',hour:'2-digit'}).format(new Date(now)));}
+function exigirHorarioAutomatico(now,asked){
+  if(asked)return;
+  const h=horaDeBrasilia(now);
+  if(h>=22||h<JANELA_RESERVA_ATE_HORA)return;
+  throw new Error('Execução automática antes das 22h de Brasília: nada coletado e nada enviado. Agende para 22h30 ou informe FECHAMENTO_DIA.');
+}
 function diasDaExecucao(now,asked) {
   if(!asked.includes('/')) return [diaDaExecucao(now,asked)];
   const [inicio,fim,...extra]=asked.split('/');
@@ -148,7 +158,10 @@ function identidadeArquivo(arquivo){
 async function main(){
   // Às 22h, publicação do dia corrente. Um backfill não dispara redeploy por padrão.
   const modo=process.env.FECHAMENTO_DIA||'', apenasEstoque=modo==='estoque';
-  const asked=apenasEstoque?'':modo, dias=diasDaExecucao(Date.now(),asked), preview=process.env.FECHAMENTO_SOMENTE_LEITURA==='true';
+  const asked=apenasEstoque?'':modo;
+  exigirHorarioAutomatico(Date.now(),apenasEstoque?'estoque':asked);
+  const dias=diasDaExecucao(Date.now(),asked), preview=process.env.FECHAMENTO_SOMENTE_LEITURA==='true';
+  console.log((apenasEstoque?'Estoque do dia ':'Dia a coletar: ')+dias.join(' a ')+(asked?' (informado)':' (automático)')+'.');
   const identidade=process.env.APP7_COLETOR_IDENTIDADE_ARQUIVO;
   const request=identidade?identidadeArquivo(identidade):fetch;
   const token=identidade?'_'.repeat(43):process.env.VENDAS_COLETOR_TOKEN, base=process.env.APP7_URL||APP_ORIGIN;
@@ -181,4 +194,4 @@ async function main(){
 if(require.main===module)main().catch(err=>{
   if(/^As vendas foram recebidas;|^Leitura das vendas conferida;/.test(err?.message||''))console.error(err.message);
   console.error('Falha no fechamento. Confira, no App7 ou na Vercel, se o dia foi recebido antes de repetir. Nenhum dado de venda é impresso no log.');process.exitCode=1;});
-module.exports={endpoint,diaDaExecucao,diasDaExecucao,enviar,publicar};
+module.exports={endpoint,diaDaExecucao,diasDaExecucao,exigirHorarioAutomatico,horaDeBrasilia,enviar,publicar};
