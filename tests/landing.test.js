@@ -17,7 +17,7 @@ test('landing: âncoras do menu existem, imagens têm alt, e tudo o que é carre
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
   [...html.matchAll(/href="#([^"]+)"/g)].forEach(m => assert.ok(ids.has(m[1]), `#${m[1]} existe`));
   [...html.matchAll(/<img\b[^>]*>/g)].forEach(m => assert.match(m[0], /\salt="/));
-  [...html.matchAll(/(?:src|href)="(\/[^"#?]+)"/g)].map(m => m[1]).filter(u => u !== '/app').forEach(u => assert.ok(fs.existsSync(pub(u.replace(/^\//, ''))), `${u} existe`));
+  [...html.matchAll(/(?:src|href)="(\/[^"#?]+)"/g)].map(m => m[1]).filter(u => u !== '/app' && u !== '/links').forEach(u => assert.ok(fs.existsSync(pub(u.replace(/^\//, ''))), `${u} existe`));
   assert.ok(html.includes('href="/app"'), 'link para a área do cliente');
 });
 test('landing: nenhum script dentro do HTML (a política de segurança do site proíbe), só o arquivo próprio e o JSON-LD', () => {
@@ -53,7 +53,7 @@ test('landing: contato configurável em um só lugar e com plano B (WhatsApp, e-
 });
 test('roteamento: o app fica em /app (sem indexação) e a raiz é pública; robots.txt protege /app e /api', () => {
   const v = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'));
-  assert.deepEqual(v.rewrites, [{ source: '/app', destination: '/app.html' }]);
+  assert.deepEqual(v.rewrites, [{ source: '/app', destination: '/app.html' }, { source: '/links', destination: '/links.html' }]);
   assert.match(v.headers.find(h => h.source === '/app(.*)').headers[0].value, /noindex/);
   assert.ok(fs.existsSync(pub('app.html'))); assert.match(read('app.html'), /name="robots" content="noindex, nofollow"/);
   const robots = read('robots.txt'); assert.match(robots, /Disallow: \/app/); assert.match(robots, /Disallow: \/api\//);
