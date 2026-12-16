@@ -3,7 +3,7 @@
   "functions": {
     "api/*.js": { "maxDuration": 60, "includeFiles": "private/**" }
   },
-  "rewrites": [{ "source": "/app", "destination": "/app.html" }],
+  "rewrites": [{ "source": "/app", "destination": "/app.html" }, { "source": "/links", "destination": "/links.html" }],
   "crons": [{ "path": "/api/windsor?cron=1", "schedule": "0 9 * * *" }],
   "headers": [
     {
