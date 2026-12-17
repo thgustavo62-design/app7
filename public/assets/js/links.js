@@ -49,12 +49,14 @@
     }
 
     // Botão flutuante do WhatsApp depois do primeiro botão sair da tela
-    var fab = d.querySelector('.fab'), cta = d.querySelector('.links .cta'), fim = d.querySelector('#pedido');
+    var fab = d.querySelector('.fab'), cta = d.querySelector('.links .cta');
     if (fab && cta && 'IntersectionObserver' in window) {
-      var vis = { cta: true, fim: false };
-      var upd = function () { fab.classList.toggle('on', !vis.cta && !vis.fim); };
-      new IntersectionObserver(function (es) { es.forEach(function (e) { vis[e.target === cta ? 'cta' : 'fim'] = e.isIntersecting; }); upd(); }).observe(cta);
-      if (fim) new IntersectionObserver(function (es) { es.forEach(function (e) { vis.fim = e.isIntersecting; }); upd(); }).observe(fim);
+      var alvos = [cta].concat([].slice.call(d.querySelectorAll('#pedido, #fim'))), vis = alvos.map(function () { return false; });
+      var io2 = new IntersectionObserver(function (es) {
+        es.forEach(function (e) { vis[alvos.indexOf(e.target)] = e.isIntersecting; });
+        fab.classList.toggle('on', !vis.some(Boolean));
+      });
+      alvos.forEach(function (x) { io2.observe(x); });
     }
 
     // Monte seu pedido
